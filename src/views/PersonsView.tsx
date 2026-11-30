@@ -76,8 +76,9 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
   const [deleteCertificate, setDeleteCertificate] = useState<string | null>(null);
 
   const persons = store.getPersons();
+  const allMeetings = store.getMeetings();
   const scheduledParticipantIds = new Set(
-    store.getMeetings().flatMap(m => m.participant_ids || [])
+    allMeetings.flatMap(m => m.participant_ids || [])
   );
   const isScheduledOrConfirmed = (p: (typeof persons)[number]) =>
     p.status !== 'provisional' ||
@@ -382,7 +383,7 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 mt-2">
                     <span className="text-[11px] px-2 py-0.5 rounded-md bg-apple-blue/10 text-apple-blue dark:text-apple-darkBlue font-medium">
-                      面談計 {selectedPerson.meeting_count}回
+                      面談計 {Math.max(selectedPerson.meeting_count || 0, allMeetings.filter(m => (m.status === 'completed' || m.recording_status === 'completed') && m.participant_ids.includes(selectedPerson.id)).length)}回
                     </span>
                     <button
                       onClick={() => setIsAvatarModalOpen(true)}
@@ -1411,6 +1412,10 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
               const activeChapter = pMemberships.find(m => m.status === 'active');
               const pOrgs = store.getOrgMembershipsForPerson(p.id);
               const primaryOrg = pOrgs[0];
+              const pCompletedMeetingsCount = allMeetings.filter(
+                m => (m.status === 'completed' || m.recording_status === 'completed') && m.participant_ids.includes(p.id)
+              ).length;
+              const displayMeetingCount = Math.max(p.meeting_count || 0, pCompletedMeetingsCount);
               return (
                 <div
                   key={p.id}
@@ -1448,7 +1453,7 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                         <span>{p.category_tags.join(', ')}</span>
                       </span>
                       <span>•</span>
-                      <span>面談 {p.meeting_count}回</span>
+                      <span>面談 {displayMeetingCount}回</span>
                     </div>
 
                     {p.status === 'provisional' && (

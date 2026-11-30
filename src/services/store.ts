@@ -3953,8 +3953,9 @@ class DataStore {
         .replace(/[0-9０-９]+\s*[/／]\s*勝賀野\s*太郎\s*[/／]\s*残置物撤去/g, '勝賀野')
         .replace(/[0-9０-９]+\s*[/／]\s*勝賀野/g, '勝賀野')
         .replace(/正勝賀野/g, '勝賀野')
+        .replace(/High\s*野/gi, '高野')
         .replace(/K\s*Kawasaki|Kawasaki\s*K/gi, '川崎景')
-        .replace(/(^|[、。・:：\s「『（(と])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
+        .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
         .replace(/美器[（(]桑本みき[）)]|桑本\s*みき|美器\s*川本/g, '川本美器')
         .replace(/陵平\s*高田/g, '高田陵平')
         .replace(/(?<![川本])美器(?=[はがもにのへと、。・店舗])/g, '川本美器')
@@ -5262,6 +5263,32 @@ class DataStore {
       }
     }
 
+    // 8. 完了済み面談の実参加件数と人物カルテの meeting_count（通算面談回数）および「Zoom 1to1面談」等の汎用タイトルを自動同期
+    const completedMeetingsForCount = (this.state.meetings || []).filter(
+      m => m.tenant_id === tid && (m.status === 'completed' || m.recording_status === 'completed')
+    );
+    for (const m of completedMeetingsForCount) {
+      if ((m.title === 'Zoom 1to1面談' || m.title === 'Zoom面談') && Array.isArray(m.participant_ids) && m.participant_ids.length > 0) {
+        const pNames = m.participant_ids
+          .map(pid => this.getPersonById(pid)?.display_name)
+          .filter(Boolean) as string[];
+        if (pNames.length > 0) {
+          m.title = `${pNames.map(n => `${n}様`).join('・')}と${pNames.length > 1 ? '面談' : '1to1面談'}`;
+          changed = true;
+        }
+      }
+    }
+    for (const p of this.state.persons || []) {
+      if (p.tenant_id !== tid || p.status === 'deleted') continue;
+      const actualCount = completedMeetingsForCount.filter(
+        m => Array.isArray(m.participant_ids) && m.participant_ids.includes(p.id)
+      ).length;
+      if (actualCount > 0 && (p.meeting_count || 0) < actualCount) {
+        p.meeting_count = actualCount;
+        changed = true;
+      }
+    }
+
     if (changed) {
       if (tid === 'tenant-001') {
         this.seedTanakaMeeting();
@@ -5409,8 +5436,9 @@ class DataStore {
           .replace(/[0-9０-９]+\s*[/／]\s*勝賀野\s*太郎\s*[/／]\s*残置物撤去/g, '勝賀野')
           .replace(/[0-9０-９]+\s*[/／]\s*勝賀野/g, '勝賀野')
           .replace(/正勝賀野/g, '勝賀野')
+          .replace(/High\s*野/gi, '高野')
           .replace(/K\s*Kawasaki|Kawasaki\s*K/gi, '川崎景')
-          .replace(/(^|[、。・:：\s「『（(と])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
+          .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
           .replace(/美器[（(]桑本みき[）)]|桑本\s*みき|美器\s*川本/g, '川本美器')
           .replace(/陵平\s*高田/g, '高田陵平')
           .replace(/(?<![川本])美器(?=[はがもにのへと、。・店舗])/g, '川本美器')
@@ -5875,8 +5903,8 @@ class DataStore {
     if (!obj) return false;
     const txt = `${obj.display_name || ''} ${obj.title || ''} ${obj.organization_name || ''} ${obj.notes || ''} ${obj.summary || ''} ${obj.service_title || ''} ${obj.fact_value || ''}`;
     return (
-      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから/.test(txt) ||
-      /(^|[、。・:：\s「『（(と])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
+      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野/i.test(txt) ||
+      /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
       /[ãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\uFFFD\x80-\x9F]/.test(txt)
     );
   }

@@ -766,4 +766,46 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     expect(res.summary.companyName).not.toContain('株式会社が入るから');
     expect(store.getPersons().some(p => p.display_name.includes('全然大丈夫'))).toBe(false);
   });
+
+  it('Zoom AIの誤変換「High野」→「高野」、「Kに尋ね」→「川崎景に尋ね」が補正され、同一人物が複数回の完了面談に参加した際にmeeting_countが実際の面談回数（2回以上）へ自動加算・同期されること', () => {
+    store.setTenantId('tenant-001');
+    store.ingestZoomSessions([
+      {
+        uuid: 'nUU+blUGRdOUzkSVNFeAKA==',
+        meeting_id: '89527504054',
+        topic: 'ZENNOBATE Meeting Room',
+        start_time: '2026-11-22T12:58:56Z',
+        duration: 100,
+        attendees: ['4/勝賀野 太郎/残置物撤去', '高野陽行', 'K Kawasaki'],
+        summary_overview: '高野陽行とKは交流会の改善について協議した。',
+      },
+      {
+        uuid: 'O3WSEIFnSFKZ17ew3wNYsg==',
+        meeting_id: '89527504054',
+        topic: 'ZENNOBATE Meeting Room',
+        start_time: '2026-11-30T01:04:34Z',
+        duration: 20,
+        attendees: ['4/勝賀野 太郎/残置物撤去', 'K Kawasaki'],
+        summary_overview: '勝賀野はスタートアップ系の人々がオーダースーツの顧客になり得るかをKに尋ね、川崎景は状況次第で十分あり得ると答えた。',
+        summary_details: [
+          {
+            label: '前回会議内容確認会議',
+            summary: 'High野が不在であることを確認した。川崎景はHigh野が在宅で仕事をしていることを言及した。',
+          },
+        ],
+      },
+    ]);
+    store.reconcileLegacyAndDuplicateData();
+
+    const tr = store.getTranscriptForMeeting('m-zoom-O3WSEIFnSFKZ17ew3wNYsg');
+    expect(tr?.summary).toContain('川崎景に尋ね');
+    expect(tr?.summary).toContain('高野が不在');
+    expect(tr?.summary).toContain('高野が在宅で');
+    expect(tr?.summary).not.toContain('High野');
+    expect(tr?.summary).not.toContain('Kに尋ね');
+
+    const kawasaki = store.getPersons().find(p => p.display_name === '川崎 景');
+    expect(kawasaki).toBeDefined();
+    expect(kawasaki!.meeting_count).toBeGreaterThanOrEqual(2);
+  });
 });
