@@ -241,7 +241,7 @@ function fixKnownZoomMisrecognitions(txt?: string): string {
     .replace(/正勝賀野/g, '勝賀野')
     .replace(/High\s*野/gi, '高野')
     .replace(/K\s*Kawasaki|Kawasaki\s*K/gi, '川崎景')
-    .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
+    .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・:：\s」』）)]|$)/gm, '$1川崎景')
     .replace(/美器[（(]桑本みき[）)]|桑本\s*みき|美器\s*川本/g, '川本美器')
     .replace(/陵平\s*高田/g, '高田陵平')
     .replace(/(?<![川本])美器(?=[はがもにのへと、。・店舗])/g, '川本美器')
@@ -1082,6 +1082,41 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
     }
   }
 
+  // ビーンズ会議（11/22・11/30夜）へ誤混入した岩根様を除去し、正規の川崎景様・高野陽行様へ修復
+  if (Array.isArray(state.persons) && Array.isArray(state.meetings)) {
+    const kawasakiActive = state.persons.find(
+      (p: any) => p?.tenant_id === 'tenant-001' && p?.status !== 'deleted' && /川崎\s*景/.test(p?.display_name || '')
+    );
+    const takanoActive = state.persons.find(
+      (p: any) => p?.tenant_id === 'tenant-001' && p?.status !== 'deleted' && /高野\s*陽行/.test(p?.display_name || '')
+    );
+    for (const m of state.meetings) {
+      if (
+        (m?.id === 'm-zoom-nUUblUGRdOUzkSVNFeAKA' || m?.id === 'm-zoom-EGLKB1gvTRSbdxy9iqsZBQ') &&
+        Array.isArray(m.participant_ids) &&
+        m.participant_ids.includes('p-iwane-yoshiyuki')
+      ) {
+        m.participant_ids = Array.from(
+          new Set([
+            ...(takanoActive ? [takanoActive.id] : []),
+            ...(kawasakiActive ? [kawasakiActive.id] : []),
+            ...m.participant_ids.filter((pid: string) => pid !== 'p-iwane-yoshiyuki'),
+          ])
+        );
+      }
+    }
+    if (kawasakiActive && Array.isArray(state.relationships)) {
+      for (const rel of state.relationships) {
+        if (
+          rel?.to_person_id === 'p-iwane-yoshiyuki' &&
+          (String(rel.id || '').includes('p-kawasaki-kei') || /川崎|ビーンズ|オーダースーツ/.test(`${rel.relationship_type || ''} ${rel.evidence_text || ''}`))
+        ) {
+          rel.to_person_id = kawasakiActive.id;
+        }
+      }
+    }
+  }
+
   // 完了済み面談の実参加件数と人物カルテの meeting_count（通算面談回数）および「Zoom 1to1面談」汎用タイトルをサーバー側でも自動同期
   if (Array.isArray(state.meetings) && Array.isArray(state.persons)) {
     const completedMeetings = state.meetings.filter(
@@ -1102,7 +1137,7 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
       const actualCount = completedMeetings.filter(
         (m: any) => Array.isArray(m.participant_ids) && m.participant_ids.includes(p.id)
       ).length;
-      if (actualCount > 0 && (p.meeting_count || 0) < actualCount) {
+      if (actualCount > 0 && p.meeting_count !== actualCount) {
         p.meeting_count = actualCount;
       }
     }
@@ -1234,6 +1269,20 @@ async function getRawBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+const RESCUED_NON_DELETED_IDS = new Set([
+  'p-kawasaki-kei',
+  'bo-kawasaki-1',
+  'fact-kawasaki-topic-1',
+  'fact-kawasaki-topic-2',
+  'fact-kawasaki-promise-1',
+  'm-zoom-O3WSEIFnSFKZ17ew3wNYsg',
+  'tr-m-zoom-O3WSEIFnSFKZ17ew3wNYsg',
+  'm-zoom-qLWsc0HLSgWmj8NmuMN45g',
+  'tr-m-zoom-qLWsc0HLSgWmj8NmuMN45g',
+  'm-zoom-CI73fsn9RmvLuvCpYikyQ',
+  'tr-m-zoom-CI73fsn9RmvLuvCpYikyQ',
+]);
+
 export default async function handler(req: any, res: any) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -1250,13 +1299,14 @@ export default async function handler(req: any, res: any) {
       const urlObj = new URL(req.url || '/api/sync/state', 'http://localhost');
       const queryTenantId = urlObj.searchParams.get('tenantId') || undefined;
       const envelope = await loadCloudEnvelope(queryTenantId);
+      const cleanDeletedIds = (envelope.deletedIds || []).filter((id: string) => !RESCUED_NON_DELETED_IDS.has(id));
       res.setHeader('Content-Type', 'application/json');
       res.statusCode = 200;
       res.end(JSON.stringify({
         status: 'ok',
         hasState: !!envelope.state,
         state: filterStateForTenant(envelope.state, queryTenantId),
-        deletedIds: envelope.deletedIds,
+        deletedIds: cleanDeletedIds,
         updatedAt: envelope.updatedAt,
       }));
       return;
@@ -1279,8 +1329,12 @@ export default async function handler(req: any, res: any) {
     const clientState = lockedTenantId && lockedTenantId !== 'tenant-001'
       ? filterStateForTenant(rawClientState, lockedTenantId)
       : rawClientState;
-    const clientDeletedIds: string[] = Array.isArray(payload.deletedIds) ? payload.deletedIds : [];
-    const serverDeletedSet = new Set<string>(envelope.deletedIds || []);
+    const clientDeletedIds: string[] = (Array.isArray(payload.deletedIds) ? payload.deletedIds : []).filter(
+      (id: string) => !RESCUED_NON_DELETED_IDS.has(id)
+    );
+    const serverDeletedSet = new Set<string>(
+      (envelope.deletedIds || []).filter((id: string) => !RESCUED_NON_DELETED_IDS.has(id))
+    );
     const clientDeletedSet = new Set<string>(clientDeletedIds);
 
     const mergedDeletedSet = new Set<string>([

@@ -466,7 +466,7 @@ export default async function handler(req: any, res: any) {
         .replace(/正勝賀野/g, '勝賀野')
         .replace(/High\s*野/gi, '高野')
         .replace(/K\s*Kawasaki|Kawasaki\s*K/gi, '川崎景')
-        .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
+        .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・:：\s」』）)]|$)/gm, '$1川崎景')
         .replace(/美器[（(]桑本みき[）)]|桑本\s*みき|美器\s*川本/g, '川本美器')
         .replace(/陵平\s*高田/g, '高田陵平')
         .replace(/(?<![川本])美器(?=[はがもにのへと、。・店舗])/g, '川本美器')
@@ -481,7 +481,9 @@ export default async function handler(req: any, res: any) {
 
     const normalizeAttendeeName = (raw: string): string => {
       const s = String(raw || '').trim();
+      if (/^Audio\s+shared\s+by\b/i.test(s)) return '';
       if (/^K\s*Kawasaki$|^Kawasaki\s*K$/i.test(s)) return '川崎 景';
+      if (/^高野\s*サブ$|^高野\s*陽行$/.test(s)) return '高野 陽行';
       if (/^美器\s*川本$|^桑本\s*みき$|^川本\s*美器$/.test(s)) return '川本 美器';
       if (/^陵平\s*高田$|^高田\s*陵平$/.test(s)) return '高田 陵平';
       return s;
@@ -502,7 +504,7 @@ export default async function handler(req: any, res: any) {
           ? s.next_steps.map((st: string) => fixZoomAiText(st))
           : [],
         attendees: Array.isArray(s.attendees)
-          ? s.attendees.map((a: string) => normalizeAttendeeName(a))
+          ? Array.from(new Set(s.attendees.map((a: string) => normalizeAttendeeName(a)).filter(Boolean)))
           : [],
         transcript_text: fixZoomAiText(s.transcript_text),
       }))

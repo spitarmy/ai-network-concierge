@@ -3848,6 +3848,9 @@ class DataStore {
   }
 
   private normalizeSpeakerName(raw: string): string {
+    if (/^Audio\s+shared\s+by\b/i.test(String(raw || '').trim())) {
+      return '';
+    }
     let cleaned = raw
       .replace(/^[0-9０-９]+\s*[/／]\s*/, '')
       .replace(/\s*[/／].*$/, '')
@@ -3856,6 +3859,9 @@ class DataStore {
       .trim();
     if (/^K\s*Kawasaki$|^Kawasaki\s*K$/i.test(cleaned)) {
       return '川崎 景';
+    }
+    if (/^高野\s*サブ$|^高野\s*陽行$/.test(cleaned)) {
+      return '高野 陽行';
     }
     if (/^美器\s*川本$|^桑本\s*みき$|^川本\s*美器$/.test(cleaned)) {
       return '川本 美器';
@@ -3955,7 +3961,7 @@ class DataStore {
         .replace(/正勝賀野/g, '勝賀野')
         .replace(/High\s*野/gi, '高野')
         .replace(/K\s*Kawasaki|Kawasaki\s*K/gi, '川崎景')
-        .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
+        .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・:：\s」』）)]|$)/gm, '$1川崎景')
         .replace(/美器[（(]桑本みき[）)]|桑本\s*みき|美器\s*川本/g, '川本美器')
         .replace(/陵平\s*高田/g, '高田陵平')
         .replace(/(?<![川本])美器(?=[はがもにのへと、。・店舗])/g, '川本美器')
@@ -4777,16 +4783,13 @@ class DataStore {
       }
     }
 
-    // 2.5 田中義博様（夢叶開発）の重複人物・重複予定（未完了・完了済み問わず、スマホ登録分や文字起こし貼り付け分も含む）を完全統合
+    // 2.5 田中義博様（夢叶開発）の重複人物・重複予定を統合（他人物・他面談を巻き込まないよう氏名・タイトル・旧UUIDのみ厳格一致）
     const tanakaMain = this.state.persons.find(p => p.id === 'p-tanaka-yoshihiro');
     if (tanakaMain) {
       const dupTanakaPersons = this.state.persons.filter(p =>
         p.tenant_id === tid &&
         p.id !== 'p-tanaka-yoshihiro' &&
-        (
-          /夢叶開発|無党開発|武藤開発|^田中\s*義博$|^田中(|様|さん)$|^生姜の$/.test(p.display_name.trim()) ||
-          (p.notes && /夢叶開発|無党開発|武藤開発|西友寺/.test(p.notes) && !['p-miura-prov', 'p-irie-prov'].includes(p.id))
-        )
+        /夢叶開発|無党開発|武藤開発|^田中\s*義博$|^田中(|様|さん)$|^生姜の$/.test(p.display_name.trim())
       );
       for (const dupP of dupTanakaPersons) {
         this.deletedIds.add(dupP.id);
@@ -4796,15 +4799,16 @@ class DataStore {
 
       const dupTanakaMeetings = this.state.meetings.filter(m => {
         if (m.tenant_id !== tid || m.id === 'm-tanaka-20261110') return false;
+        const isNov10Window = (m.scheduled_start_at || '').startsWith('2026-11-10') || (m.scheduled_start_at || '').startsWith('2026-11-09');
         const p0 = m.participant_ids[0] ? this.getPersonById(m.participant_ids[0]) : undefined;
-        const tr = this.state.transcripts.find(t => t.meeting_id === m.id);
         return (
           m.id === 'm-zoom-BGodEUwlTyuhgtDOPAVEw' ||
           m.zoom_uuid === 'BGodEUwlTyuhgtDOPAVE+w==' ||
-          /夢叶開発|無党開発|武藤開発|田中|生姜の/.test(m.title) ||
-          (m.raw_invite_text && /夢叶開発|無党開発|武藤開発|田中/.test(m.raw_invite_text)) ||
-          (p0 && (p0.id === 'p-tanaka-yoshihiro' || /夢叶開発|田中|生姜の/.test(p0.display_name))) ||
-          (tr && /夢叶開発|無党開発|田中義博|西友寺/.test(tr.full_text || ''))
+          (isNov10Window && (
+            /夢叶開発|無党開発|武藤開発|田中|生姜の/.test(m.title) ||
+            (m.raw_invite_text && /夢叶開発|無党開発|武藤開発|田中/.test(m.raw_invite_text)) ||
+            (p0 && (p0.id === 'p-tanaka-yoshihiro' || /夢叶開発|田中|生姜の/.test(p0.display_name)))
+          ))
         );
       });
 
@@ -4826,17 +4830,73 @@ class DataStore {
       }
     }
 
-    // 2.6 岩根義行様（株式会社岩根工業・一般社団法人ディスカイステージ）の重複人物・未要約の生ログ予定を完全統合
+    // 2.6 岩根義行様（株式会社岩根工業・一般社団法人ディスカイステージ）の重複人物・重複予定のみを厳格統合
+    // ※同シャングリラチャプター所属の他メンバー（佐々木一智様等）や、会話内で言及しただけの別面談（川崎景様等）を絶対に巻き込まない！
     const iwaneMain = this.state.persons.find(p => p.id === 'p-iwane-yoshiyuki');
     if (iwaneMain) {
+      // 過去に誤って deletedIds に入ってしまった川崎景様・佐々木一智様・11/30〜12/3の正規Zoom面談を自動レスキュー
+      if (tid === 'tenant-001') {
+        const rescueIds = [
+          'p-kawasaki-kei',
+          'bo-kawasaki-1',
+          'fact-kawasaki-topic-1',
+          'fact-kawasaki-topic-2',
+          'fact-kawasaki-promise-1',
+          'm-zoom-O3WSEIFnSFKZ17ew3wNYsg',
+          'tr-m-zoom-O3WSEIFnSFKZ17ew3wNYsg',
+          'm-zoom-qLWsc0HLSgWmj8NmuMN45g',
+          'tr-m-zoom-qLWsc0HLSgWmj8NmuMN45g',
+          'm-zoom-CI73fsn9RmvLuvCpYikyQ',
+          'tr-m-zoom-CI73fsn9RmvLuvCpYikyQ',
+        ];
+        for (const rid of rescueIds) {
+          if (this.deletedIds.has(rid)) {
+            this.deletedIds.delete(rid);
+            changed = true;
+          }
+        }
+
+        // ビーンズ会議（11/22・11/30夜）に誤混入した岩根様を除去し、正規の川崎景様・高野陽行様へ修復
+        const kawasakiActive = (this.state.persons || []).find(
+          p => p.tenant_id === 'tenant-001' && p.status !== 'deleted' && /川崎\s*景/.test(p.display_name || '')
+        );
+        const takanoActive = (this.state.persons || []).find(
+          p => p.tenant_id === 'tenant-001' && p.status !== 'deleted' && /高野\s*陽行/.test(p.display_name || '')
+        );
+        for (const m of this.state.meetings || []) {
+          if (
+            (m.id === 'm-zoom-nUUblUGRdOUzkSVNFeAKA' || m.id === 'm-zoom-EGLKB1gvTRSbdxy9iqsZBQ') &&
+            Array.isArray(m.participant_ids) &&
+            m.participant_ids.includes('p-iwane-yoshiyuki')
+          ) {
+            m.participant_ids = Array.from(
+              new Set([
+                ...(takanoActive ? [takanoActive.id] : []),
+                ...(kawasakiActive ? [kawasakiActive.id] : []),
+                ...m.participant_ids.filter(pid => pid !== 'p-iwane-yoshiyuki'),
+              ])
+            );
+            changed = true;
+          }
+        }
+        // 岩根様へ誤って付け替えられた川崎景様の関係エッジを修復
+        if (kawasakiActive) {
+          for (const rel of this.state.relationships || []) {
+            if (
+              rel.to_person_id === 'p-iwane-yoshiyuki' &&
+              (rel.id.includes('p-kawasaki-kei') || /川崎|ビーンズ|オーダースーツ/.test(`${rel.relationship_type} ${rel.evidence_text}`))
+            ) {
+              rel.to_person_id = kawasakiActive.id;
+              changed = true;
+            }
+          }
+        }
+      }
+
       const dupIwanePersons = this.state.persons.filter(p =>
         p.tenant_id === tid &&
-        !['p-iwane-yoshiyuki', 'p-mishima-danjiri', 'p-tsuchibayashi-danjiri', 'p-mishima-prov'].includes(p.id) &&
-        !/三島|土林/.test(p.display_name) &&
-        (
-          /岩根|岩根工業|ディスカイステージ|シャングリア|シャングリラ/.test(p.display_name.trim()) ||
-          (p.notes && /岩根工業|シャングリラチャプター/.test(p.notes))
-        )
+        p.id !== 'p-iwane-yoshiyuki' &&
+        /^岩根(\s*義行|様|さん)?$|^義行\s*岩根$|岩根工業|ディスカイステージ/.test(p.display_name.trim())
       );
       for (const dupP of dupIwanePersons) {
         this.deletedIds.add(dupP.id);
@@ -4846,13 +4906,13 @@ class DataStore {
 
       const dupIwaneMeetings = this.state.meetings.filter(m => {
         if (m.tenant_id !== tid || m.id === 'm-iwane-20261112') return false;
+        const isNov12Window = (m.scheduled_start_at || '').startsWith('2026-11-12') || (m.scheduled_start_at || '').startsWith('2026-11-11');
+        if (!isNov12Window) return false;
         const p0 = m.participant_ids[0] ? this.getPersonById(m.participant_ids[0]) : undefined;
-        const tr = this.state.transcripts.find(t => t.meeting_id === m.id);
         return (
           /岩根|ディスカイステージ/.test(m.title) ||
           (m.raw_invite_text && /岩根/.test(m.raw_invite_text)) ||
-          (p0 && (p0.id === 'p-iwane-yoshiyuki' || /岩根/.test(p0.display_name))) ||
-          (tr && /岩根工業|ディスカイステージ|シャングリラチャプター/.test(tr.full_text || ''))
+          (p0 && (p0.id === 'p-iwane-yoshiyuki' || /^岩根(\s*義行)?$/.test(p0.display_name.trim())))
         );
       });
 
@@ -4873,8 +4933,11 @@ class DataStore {
         this.state.facts = this.state.facts.filter(f => f.source_id !== dupM.id);
         for (const pid of dupM.participant_ids) {
           if (pid && pid !== 'p-iwane-yoshiyuki') {
-            this.deletedIds.add(pid);
-            this.mergePersons(iwaneMain.id, pid);
+            const pObj = this.getPersonById(pid);
+            if (pObj && /岩根|ディスカイステージ|相手未特定|面談のお相手/.test(pObj.display_name)) {
+              this.deletedIds.add(pid);
+              this.mergePersons(iwaneMain.id, pid);
+            }
           }
         }
         this.deletedIds.add(dupM.id);
@@ -5242,6 +5305,10 @@ class DataStore {
       const keepTr = (this.state.transcripts || []).find(t => t.meeting_id === keepM.id);
       for (let i = 1; i < sortedM.length; i++) {
         const dupM = sortedM[i];
+        // 別々のZoomセッション(UUIDが異なる)は同日の午前・午後など独立した2回目の面談なので絶対に削除しない
+        if (keepM.zoom_uuid && dupM.zoom_uuid && keepM.zoom_uuid !== dupM.zoom_uuid) {
+          continue;
+        }
         const dupTr = (this.state.transcripts || []).find(t => t.meeting_id === dupM.id);
         if (dupTr) {
           if (keepTr && dupTr.full_text && dupTr.full_text.length > (keepTr.full_text || '').length) {
@@ -5283,7 +5350,7 @@ class DataStore {
       const actualCount = completedMeetingsForCount.filter(
         m => Array.isArray(m.participant_ids) && m.participant_ids.includes(p.id)
       ).length;
-      if (actualCount > 0 && (p.meeting_count || 0) < actualCount) {
+      if (actualCount > 0 && p.meeting_count !== actualCount) {
         p.meeting_count = actualCount;
         changed = true;
       }
@@ -5438,7 +5505,7 @@ class DataStore {
           .replace(/正勝賀野/g, '勝賀野')
           .replace(/High\s*野/gi, '高野')
           .replace(/K\s*Kawasaki|Kawasaki\s*K/gi, '川崎景')
-          .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/gm, '$1川崎景')
+          .replace(/(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・:：\s」』）)]|$)/gm, '$1川崎景')
           .replace(/美器[（(]桑本みき[）)]|桑本\s*みき|美器\s*川本/g, '川本美器')
           .replace(/陵平\s*高田/g, '高田陵平')
           .replace(/(?<![川本])美器(?=[はがもにのへと、。・店舗])/g, '川本美器')

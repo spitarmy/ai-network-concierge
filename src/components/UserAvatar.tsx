@@ -50,14 +50,14 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
       <img
         src={avatarUrl}
         alt={name}
-        className={`${sizeClasses[size]} object-cover shadow-xs border border-apple-border dark:border-apple-darkBorder ${className}`}
+        className={`${sizeClasses[size]} shrink-0 object-cover shadow-xs border border-apple-border dark:border-apple-darkBorder ${className}`}
       />
     );
   }
 
   return (
     <div
-      className={`${sizeClasses[size]} bg-gradient-to-br ${getGradient(name)} text-white font-bold flex items-center justify-center shadow-xs select-none tracking-tight ${className}`}
+      className={`${sizeClasses[size]} shrink-0 bg-gradient-to-br ${getGradient(name)} text-white font-bold flex items-center justify-center shadow-xs select-none tracking-tight ${className}`}
       title={name}
     >
       <span>{getInitials(name)}</span>

@@ -808,4 +808,61 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     expect(kawasaki).toBeDefined();
     expect(kawasaki!.meeting_count).toBeGreaterThanOrEqual(2);
   });
+
+  it('同じシャングリラチャプター所属の佐々木一智様や、会話内で岩根様・シャングリラに言及した別面談（川崎景様等）が岩根義行様へ誤統合・削除されないこと', () => {
+    store.setTenantId('tenant-001');
+    store.seedIwaneMeeting();
+
+    store.ingestZoomSessions([
+      {
+        uuid: 'qLWsc0HLSgWmj8NmuMN45g==',
+        meeting_id: '89527504054',
+        topic: 'ZENNOBATE Meeting Room',
+        start_time: '2026-12-03T02:56:29Z',
+        duration: 60,
+        attendees: ['4/勝賀野 太郎/残置物撤去', '佐々木 一智'],
+        summary_overview: '佐々木はシャングリラチャプターでオーダーメイド道具の製造業を営んでいる。岩根が紹介してくれた。',
+        summary_details: [
+          {
+            label: 'オーダーメイド商品パッケージング問題',
+            summary: '佐々木はシャングリラチャプター所属。金属加工や刻印に対応。',
+          },
+        ],
+        transcript_text: '佐々木 一智: シャングリラチャプターの佐々木です。岩根さんから紹介されました。',
+      },
+      {
+        uuid: 'CI73fsn9R+mvLuvCpYikyQ==',
+        meeting_id: '89527504054',
+        topic: 'ZENNOBATE Meeting Room',
+        start_time: '2026-12-03T04:26:07Z',
+        duration: 60,
+        attendees: ['4/勝賀野 太郎/残置物撤去', '川崎 景', 'Audio shared by 高野サブ'],
+        summary_overview: '川崎景と勝賀野が時計のオーダーメイドビジネスについて議論した。',
+        next_steps: ['K: オーダースーツ屋向け卸売ルートの提案を支援する'],
+        transcript_text: '川崎 景: シャングリラチャプターの方とも連携できそうですね。',
+      },
+    ]);
+    store.reconcileLegacyAndDuplicateData();
+
+    const sasaki = store.getPersons().find(p => p.display_name === '佐々木 一智');
+    const kawasaki = store.getPersons().find(p => p.display_name === '川崎 景');
+    const iwane = store.getPersons().find(p => p.id === 'p-iwane-yoshiyuki');
+    expect(sasaki).toBeDefined();
+    expect(kawasaki).toBeDefined();
+    expect(iwane).toBeDefined();
+    expect(sasaki!.id).not.toBe(iwane!.id);
+    expect(kawasaki!.id).not.toBe(iwane!.id);
+
+    // Audio shared by 高野サブ が人物として誤登録されていないこと
+    expect(store.getPersons().some(p => /Audio\s+shared/i.test(p.display_name))).toBe(false);
+
+    // 12/3の2件の面談がどちらも消されず存在すること
+    const mSasaki = store.getMeetings().find(m => m.id === 'm-zoom-qLWsc0HLSgWmj8NmuMN45g');
+    const mKawasaki = store.getMeetings().find(m => m.id === 'm-zoom-CI73fsn9RmvLuvCpYikyQ');
+    expect(mSasaki).toBeDefined();
+    expect(mKawasaki).toBeDefined();
+    expect(mSasaki!.participant_ids).toEqual([sasaki!.id]);
+    expect(mKawasaki!.participant_ids).toEqual([kawasaki!.id]);
+    expect(iwane!.meeting_count).toBe(1);
+  });
 });

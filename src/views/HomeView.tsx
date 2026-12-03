@@ -223,152 +223,157 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-center space-x-4">
-              {upcomingParticipant ? (
-                <UserAvatar
-                  name={upcomingParticipant.display_name}
-                  avatarUrl={upcomingParticipant.avatar_url}
-                  size="lg"
-                />
-              ) : (
-                <div className="w-14 h-14 rounded-2xl bg-apple-blue/10 dark:bg-apple-darkBlue/20 text-apple-blue dark:text-apple-darkBlue flex items-center justify-center font-bold text-xl border border-apple-border dark:border-apple-darkBorder">
-                  <Calendar className="w-7 h-7" />
-                </div>
-              )}
-              <div>
-                <div className="flex items-center space-x-2">
-                  <h2 className="text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                    {upcomingParticipants.length > 1
-                      ? upcomingParticipants.map(p => p.display_name).join(' 様・') + ' 様'
-                      : (upcomingParticipant ? upcomingParticipant.display_name : upcomingMeeting.title)}
-                  </h2>
-                  {upcomingParticipant?.phonetic_name && (
-                    <span className="text-xs text-neutral-400 font-normal">
-                      {upcomingParticipant.phonetic_name}
-                    </span>
-                  )}
-                  {upcomingParticipant?.status === 'provisional' && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium">
-                      仮登録カルテ
-                    </span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                  {(() => {
-                    const sched = formatMeetingSchedule(upcomingMeeting.scheduled_start_at, upcomingMeeting.status, upcomingMeeting.recording_status);
-                    return (
-                      <>
-                        <span className="text-xs sm:text-sm font-bold text-apple-blue dark:text-apple-darkBlue bg-apple-blue/10 dark:bg-apple-darkBlue/20 px-2.5 py-0.5 rounded-lg flex items-center space-x-1">
-                          <Calendar className="w-3.5 h-3.5" />
-                          <span>{sched.fullDateText} {sched.timeText}</span>
-                        </span>
-                        {sched.relativeBadge && (
-                          <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${sched.badgeColor}`}>
-                            {sched.relativeBadge}
-                          </span>
-                        )}
-                      </>
-                    );
-                  })()}
-                  <span className="text-xs uppercase font-mono font-medium text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-md">
-                    {upcomingMeeting.provider}
-                  </span>
-                  {upcomingParticipants.length > 1 ? (
-                    upcomingParticipants.map(p => {
-                      const pOrg = store.getOrgMembershipsForPerson(p.id)[0];
-                      const pChap = store.getBNIMembershipsForPerson(p.id).find(m => m.status === 'active');
-                      if (!pOrg && !pChap) return null;
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+              <div className="flex items-start space-x-3.5 min-w-0 flex-1">
+                {upcomingParticipant ? (
+                  <UserAvatar
+                    name={upcomingParticipant.display_name}
+                    avatarUrl={upcomingParticipant.avatar_url}
+                    size="lg"
+                    className="shrink-0"
+                  />
+                ) : (
+                  <div className="w-14 h-14 shrink-0 rounded-2xl bg-apple-blue/10 dark:bg-apple-darkBlue/20 text-apple-blue dark:text-apple-darkBlue flex items-center justify-center font-bold text-xl border border-apple-border dark:border-apple-darkBorder">
+                    <Calendar className="w-7 h-7" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg sm:text-xl font-bold text-[#1D1D1F] dark:text-[#F5F5F7] leading-snug">
+                      {upcomingParticipants.length > 1
+                        ? upcomingParticipants.map(p => p.display_name).join(' 様・') + ' 様'
+                        : (upcomingParticipant ? upcomingParticipant.display_name : upcomingMeeting.title)}
+                    </h2>
+                    {upcomingParticipants.length <= 1 && upcomingParticipant?.phonetic_name && (
+                      <span className="text-xs text-neutral-400 font-normal">
+                        {upcomingParticipant.phonetic_name}
+                      </span>
+                    )}
+                    {upcomingParticipant?.status === 'provisional' && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium">
+                        仮登録カルテ
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                    {(() => {
+                      const sched = formatMeetingSchedule(upcomingMeeting.scheduled_start_at, upcomingMeeting.status, upcomingMeeting.recording_status);
                       return (
-                        <span
-                          key={p.id}
-                          className="text-xs font-medium text-neutral-600 dark:text-neutral-300 bg-neutral-100/80 dark:bg-neutral-800/80 px-2 py-0.5 rounded-md"
-                        >
-                          • {p.display_name}様: {pOrg ? `${pOrg.organization_name}${pOrg.title ? `（${pOrg.title}）` : ''}` : ''}{pOrg && pChap ? ' / ' : ''}{pChap ? `${pChap.region_name.replace(/\s*\(.*?\)/, '')}・${pChap.chapter_name}` : ''}
-                        </span>
+                        <>
+                          <span className="text-xs sm:text-sm font-bold text-apple-blue dark:text-apple-darkBlue bg-apple-blue/10 dark:bg-apple-darkBlue/20 px-2.5 py-0.5 rounded-lg flex items-center space-x-1 shrink-0">
+                            <Calendar className="w-3.5 h-3.5" />
+                            <span>{sched.fullDateText} {sched.timeText}</span>
+                          </span>
+                          {sched.relativeBadge && (
+                            <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold shrink-0 ${sched.badgeColor}`}>
+                              {sched.relativeBadge}
+                            </span>
+                          )}
+                        </>
                       );
-                    })
-                  ) : (
-                    <>
-                      {upcomingOrg && (
-                        <span className="text-xs font-semibold text-neutral-600 dark:text-neutral-300">
-                          • {upcomingOrg.organization_name}{upcomingOrg.title ? `（${upcomingOrg.title}）` : ''}
-                        </span>
-                      )}
-                      {currentChapter && (
-                        <span className="text-xs text-neutral-400">
-                          • {currentChapter.region_name}・{currentChapter.chapter_name}
-                        </span>
-                      )}
-                    </>
-                  )}
-                  {upcomingParticipant && (
-                    <span className="text-xs text-neutral-400">
-                      • 通算{Math.max(1, upcomingParticipant.meeting_count || 1)}回目の面談
+                    })()}
+                    <span className="text-xs uppercase font-mono font-medium text-neutral-500 bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-md shrink-0">
+                      {upcomingMeeting.provider}
                     </span>
-                  )}
+                    {upcomingParticipants.length <= 1 && upcomingOrg && (
+                      <span className="text-xs font-semibold text-neutral-600 dark:text-neutral-300">
+                        • {upcomingOrg.organization_name}{upcomingOrg.title ? `（${upcomingOrg.title}）` : ''}
+                      </span>
+                    )}
+                    {upcomingParticipants.length <= 1 && currentChapter && (
+                      <span className="text-xs text-neutral-400">
+                        • {currentChapter.region_name}・{currentChapter.chapter_name}
+                      </span>
+                    )}
+                    {upcomingParticipant && (
+                      <span className="text-xs text-neutral-400">
+                        • 通算{Math.max(1, upcomingParticipant.meeting_count || 1)}回目の面談
+                      </span>
+                    )}
+                  </div>
                 </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
+                {upcomingMeeting.meeting_url && (
+                  <a
+                    href={upcomingMeeting.meeting_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-medium transition-all shadow-sm whitespace-nowrap"
+                  >
+                    <span>会議を開く</span>
+                  </a>
+                )}
+
+                {/* 終了ステータス切替ボタン（開催中になりっぱなしを即座に防ぐ） */}
+                {upcomingMeeting.status !== 'completed' && upcomingMeeting.recording_status !== 'completed' ? (
+                  <button
+                    onClick={() => handleCompleteMeeting(upcomingMeeting.id)}
+                    className="inline-flex items-center justify-center space-x-1 px-3 py-2 rounded-xl bg-neutral-100 hover:bg-emerald-50 dark:bg-neutral-800 dark:hover:bg-emerald-950/30 text-neutral-600 hover:text-emerald-600 dark:text-neutral-300 dark:hover:text-emerald-400 text-xs font-medium transition-all shadow-sm border border-transparent hover:border-emerald-200 dark:hover:border-emerald-800 whitespace-nowrap"
+                    title="面談が終了したらここをタップして終了状態に切り替えます"
+                  >
+                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>面談を終了済みにする</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-500 text-xs font-medium whitespace-nowrap">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                    <span>終了済み</span>
+                  </span>
+                )}
+
+                {upcomingParticipants.length <= 1 && (upcomingParticipant ? (
+                  <button
+                    onClick={() => onSelectPerson(upcomingParticipant.id)}
+                    className="inline-flex items-center justify-center space-x-1 px-4 py-2 rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm whitespace-nowrap"
+                  >
+                    <span>カルテを開く</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => onNavigate('meetings')}
+                    className="inline-flex items-center justify-center space-x-1 px-4 py-2 rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm whitespace-nowrap"
+                  >
+                    <span>予定一覧を開く</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-              {upcomingMeeting.meeting_url && (
-                <a
-                  href={upcomingMeeting.meeting_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center justify-center space-x-1.5 px-3.5 py-2 rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-[#1D1D1F] dark:text-[#F5F5F7] text-xs font-medium transition-all shadow-sm"
-                >
-                  <span>会議を開く</span>
-                </a>
-              )}
-
-              {/* 終了ステータス切替ボタン（開催中になりっぱなしを即座に防ぐ） */}
-              {upcomingMeeting.status !== 'completed' && upcomingMeeting.recording_status !== 'completed' ? (
-                <button
-                  onClick={() => handleCompleteMeeting(upcomingMeeting.id)}
-                  className="inline-flex items-center justify-center space-x-1 px-3 py-2 rounded-xl bg-neutral-100 hover:bg-emerald-50 dark:bg-neutral-800 dark:hover:bg-emerald-950/30 text-neutral-600 hover:text-emerald-600 dark:text-neutral-300 dark:hover:text-emerald-400 text-xs font-medium transition-all shadow-sm border border-transparent hover:border-emerald-200 dark:hover:border-emerald-800"
-                  title="面談が終了したらここをタップして終了状態に切り替えます"
-                >
-                  <Check className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>面談を終了済みにする</span>
-                </button>
-              ) : (
-                <span className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-500 text-xs font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>終了済み</span>
-                </span>
-              )}
-
-              {upcomingParticipants.length > 1 ? (
-                upcomingParticipants.map(p => (
-                  <button
-                    key={`open-${p.id}`}
-                    onClick={() => onSelectPerson(p.id)}
-                    className="inline-flex items-center justify-center space-x-1 px-3.5 py-2 rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm"
-                  >
-                    <span>{p.display_name}様のカルテ</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ))
-              ) : upcomingParticipant ? (
-                <button
-                  onClick={() => onSelectPerson(upcomingParticipant.id)}
-                  className="inline-flex items-center justify-center space-x-1 px-4 py-2 rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm"
-                >
-                  <span>カルテを開く</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button
-                  onClick={() => onNavigate('meetings')}
-                  className="inline-flex items-center justify-center space-x-1 px-4 py-2 rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-medium hover:opacity-90 active:scale-95 transition-all shadow-sm"
-                >
-                  <span>予定一覧を開く</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            {/* 複数人参加の面談時は、各参加者の所属・チャプター・カルテ導線をすっきり1行カード群で表示 */}
+            {upcomingParticipants.length > 1 && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {upcomingParticipants.map(p => {
+                  const pOrg = store.getOrgMembershipsForPerson(p.id)[0];
+                  const pChap = store.getBNIMembershipsForPerson(p.id).find(m => m.status === 'active');
+                  const subInfo = [
+                    pOrg ? `${pOrg.organization_name}${pOrg.title ? `（${pOrg.title}）` : ''}` : '',
+                    pChap ? `${pChap.region_name.replace(/\s*\(.*?\)/, '')}・${pChap.chapter_name}` : '',
+                  ].filter(Boolean).join(' / ');
+                  return (
+                    <button
+                      key={`open-${p.id}`}
+                      onClick={() => onSelectPerson(p.id)}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/80 hover:bg-apple-blue/10 dark:hover:bg-apple-darkBlue/20 border border-apple-border dark:border-apple-darkBorder hover:border-apple-blue/40 text-left transition-all group"
+                    >
+                      <span className="text-xs font-bold text-[#1D1D1F] dark:text-[#F5F5F7] group-hover:text-apple-blue dark:group-hover:text-apple-darkBlue whitespace-nowrap">
+                        {p.display_name}様
+                      </span>
+                      {subInfo && (
+                        <span className="text-[11px] text-neutral-500 dark:text-neutral-400 truncate max-w-[260px]">
+                          {subInfo}
+                        </span>
+                      )}
+                      <ArrowRight className="w-3.5 h-3.5 text-apple-blue shrink-0" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* 録音解析成功トーストメッセージ */}
