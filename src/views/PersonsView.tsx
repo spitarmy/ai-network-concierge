@@ -1060,12 +1060,26 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
               {businessOfferings.length > 0 && (
                 <div className="mt-6 space-y-3">
                   <h4 className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">事業オファリング・提供サービス ({businessOfferings.length}件)</h4>
-                  <div className="space-y-2">
+                  <div className="space-y-3">
                     {businessOfferings.map(bo => (
-                      <div key={bo.id} className="p-3.5 rounded-2xl bg-neutral-50 dark:bg-neutral-800/40 border border-apple-border dark:border-apple-darkBorder text-xs space-y-1">
-                        <div className="font-semibold text-neutral-800 dark:text-neutral-200">{bo.service_title}</div>
-                        <p className="text-neutral-600 dark:text-neutral-400"><strong className="text-neutral-500">強み・専門:</strong> {bo.specialties}</p>
-                        <p className="text-neutral-600 dark:text-neutral-400"><strong className="text-neutral-500">紹介ニーズ:</strong> {bo.target_clients}</p>
+                      <div key={bo.id} className="p-4 rounded-2xl bg-white dark:bg-[#1C1C1E] border border-apple-border dark:border-apple-darkBorder text-xs space-y-2.5 shadow-2xs">
+                        <div className="font-bold text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">{bo.service_title}</div>
+                        {bo.specialties && (
+                          <div className="space-y-1">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-apple-blue/10 text-apple-blue dark:text-sky-300 text-[11px] font-bold">
+                              強み・専門分野
+                            </span>
+                            <StructuredTextBlock text={bo.specialties} compact className="text-neutral-700 dark:text-neutral-300 pl-0.5" />
+                          </div>
+                        )}
+                        {bo.target_clients && (
+                          <div className="space-y-1 pt-1 border-t border-apple-border/60 dark:border-apple-darkBorder/60">
+                            <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                              紹介してほしい顧客・ニーズ
+                            </span>
+                            <StructuredTextBlock text={bo.target_clients} compact className="text-neutral-700 dark:text-neutral-300 pl-0.5" bulletColorClass="text-emerald-600 dark:text-emerald-400" />
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1275,36 +1289,67 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                 </form>
               )}
 
-              <div className="space-y-3">
-                {facts.map(f => (
-                  <div key={f.id} className="p-4 rounded-2xl bg-white dark:bg-[#1C1C1E] border border-apple-border dark:border-apple-darkBorder space-y-2 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-neutral-800 dark:text-neutral-200">{f.fact_key}</span>
-                      <div className="flex items-center space-x-1.5">
-                        <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${
-                          f.visibility === 'referral_eligible'
-                            ? 'bg-apple-blue/10 text-apple-blue dark:text-apple-darkBlue'
-                            : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300'
-                        }`}>
-                          {f.visibility === 'referral_eligible' ? '紹介引用可' : '非公開・内部のみ'}
-                        </span>
-                        <span className="px-2 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 text-[10px] text-neutral-500">
-                          確度 {Math.round(f.confidence * 100)}%
-                        </span>
+              <div className="space-y-4">
+                {facts.map(f => {
+                  const isPromise = f.fact_category === 'promise';
+                  const isRequest = f.fact_category === 'request';
+                  const isPref = f.fact_category === 'preference';
+                  const headerIcon = isPromise ? '📌' : isRequest ? '🎯' : isPref ? '💡' : '💬';
+                  const accentBorder = isPromise
+                    ? 'border-amber-200/80 dark:border-amber-800/50'
+                    : isRequest
+                      ? 'border-emerald-200/80 dark:border-emerald-800/50'
+                      : 'border-apple-border dark:border-apple-darkBorder';
+                  return (
+                    <div
+                      key={f.id}
+                      className={`p-5 rounded-3xl bg-white dark:bg-[#1C1C1E] border ${accentBorder} space-y-3.5 text-xs shadow-2xs`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-apple-border/70 dark:border-apple-darkBorder/70">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm">{headerIcon}</span>
+                          <span className="font-bold text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">
+                            {f.fact_key}
+                          </span>
+                        </div>
+                        <div className="flex items-center space-x-1.5">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                            f.visibility === 'referral_eligible'
+                              ? 'bg-apple-blue/10 text-apple-blue dark:text-apple-darkBlue'
+                              : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300'
+                          }`}>
+                            {f.visibility === 'referral_eligible' ? '紹介引用可' : '非公開・内部のみ'}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-[10px] font-medium text-neutral-500">
+                            確度 {Math.round(f.confidence * 100)}%
+                          </span>
+                        </div>
                       </div>
+
+                      <StructuredTextBlock
+                        text={f.fact_value}
+                        variant={isPromise ? 'promise' : 'topic'}
+                        className="text-neutral-700 dark:text-neutral-200 text-xs sm:text-[13px]"
+                        bulletColorClass={
+                          isPromise
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : isRequest
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-apple-blue dark:text-apple-darkBlue'
+                        }
+                      />
+
+                      {f.source_evidence && (
+                        <div className="pt-2 border-t border-apple-border/50 dark:border-apple-darkBorder/50 flex items-center justify-between text-[11px] text-neutral-400">
+                          <span>出典: {f.source_evidence}</span>
+                          {f.valid_from && (
+                            <span>{new Date(f.valid_from).toLocaleDateString('ja-JP')}</span>
+                          )}
+                        </div>
+                      )}
                     </div>
-
-                    <p className="text-neutral-700 dark:text-neutral-300 leading-relaxed font-medium">
-                      {f.fact_value}
-                    </p>
-
-                    {f.source_evidence && (
-                      <div className="p-2.5 rounded-xl bg-neutral-50 dark:bg-neutral-800/50 border border-apple-border dark:border-apple-darkBorder text-[11px] text-neutral-500 italic">
-                        出典発話: 「{f.source_evidence}」
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

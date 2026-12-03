@@ -495,10 +495,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   bulletColorClass="text-emerald-600 dark:text-emerald-400"
                 />
               </div>
-              <div className="p-3.5 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 space-y-1.5">
+              <div className="p-3.5 rounded-2xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 space-y-2">
                 <span className="text-amber-800 dark:text-amber-400 font-bold block">📌 保留中の約束・フォロー</span>
                 <StructuredTextBlock
                   text={pendingPromise?.fact_value || (upcomingParticipant ? '保留中の約束はありません' : '「〜を紹介する」等の約束事が自動追跡されます')}
+                  variant={pendingPromise ? 'promise' : 'default'}
+                  compact
                   className="text-amber-900 dark:text-amber-200 font-medium"
                   bulletColorClass="text-amber-600 dark:text-amber-400"
                 />
