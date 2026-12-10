@@ -20,6 +20,8 @@ const SAMPLE_IDS = new Set([
   'fact-top-m-1795144172303-ve1be-1795144172328', 'fact-prom-m-1795144172303-ve1be-1795144172328',
   'fact-top-m-1795144176336-doyxx-ai', 'fact-prom-m-1795144176336-doyxx-ai',
   'fact-top-m-1795144181470-t0mdy-ai', 'fact-prom-m-1795144181470-t0mdy-ai',
+  // 2026/12/10 庄司絢子様の文字起こし会話文から誤抽出された「違うチャプター」IDをサーバー側でも永久遮断
+  'bnim-1796871299987-y2od', 'chap-custom-1796871299987',
 ]);
 
 declare global {
@@ -222,9 +224,9 @@ function isMojibakeString(s?: string): boolean {
 }
 
 function isColloquialOrPlaceholder(item: any): boolean {
-  const txt = `${item?.display_name || ''} ${item?.title || ''} ${item?.organization_name || ''} ${item?.notes || ''} ${item?.summary || ''} ${item?.service_title || ''} ${item?.fact_value || ''}`;
+  const txt = `${item?.display_name || ''} ${item?.title || ''} ${item?.organization_name || ''} ${item?.chapter_name || ''} ${item?.category || ''} ${item?.notes || ''} ${item?.summary || ''} ${item?.service_title || ''} ${item?.fact_value || ''}`;
   return (
-    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野/i.test(txt) ||
+    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて/i.test(txt) ||
     /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
     isMojibakeString(txt)
   );
@@ -1022,6 +1024,96 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
         }
       }
     }
+
+    // 2026/12/10 庄司 絢子 様（横浜セントラルリージョン・ARTEMISチャプター / ランタン株式会社 代表）をサーバー側でも正規化
+    const shojiPerson = state.persons.find(
+      (p: any) =>
+        p?.tenant_id === 'tenant-001' &&
+        p?.status !== 'deleted' &&
+        (p?.id === 'p-1796871299950-q4bxn' || /庄司\s*絢子/.test(p?.display_name || ''))
+    );
+    if (shojiPerson) {
+      shojiPerson.display_name = '庄司 絢子';
+      shojiPerson.phonetic_name = 'ショウジ アヤコ';
+      shojiPerson.status = 'active';
+      shojiPerson.is_name_verified = true;
+      shojiPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(shojiPerson.category_tags || [])]));
+      shojiPerson.service_areas = Array.from(new Set(['神奈川県', '横浜市', '関東一円', '全国対応', ...(shojiPerson.service_areas || [])]));
+      if (!shojiPerson.notes || /エーキューバンされて|\[面談要約\]/.test(shojiPerson.notes)) {
+        shojiPerson.notes =
+          'BNI 横浜セントラルリージョン（Yokohama Central）「ARTEMIS（アルテミス）チャプター」所属。ランタン株式会社 代表。火気不使用の安全なLEDランタンを用いた参加型イベント演出サービス「星空便」（20基からの小規模開催〜50基60万円の標準プラン、参加費徴収モデルにも対応）を手がけ、併せて税理士事務所での税務コンサルティング・セカンドオピニオン・セミナー講師、および第一生命保険出身の知見を活かした最適保険プラン提案を展開。勝賀野様の一般社団法人（青少年スポーツ支援）やオーダーメイド腕時計「アステラ」とのシナジーが高く、JC・学校・スポーツスクール向けイベント協業や不動産・建築・士業コミュニティとの相互紹介で合意。';
+      }
+
+      if (!Array.isArray(state.bniMemberships)) state.bniMemberships = [];
+      state.bniMemberships = state.bniMemberships.filter(
+        (bm: any) =>
+          !(
+            bm?.person_id === shojiPerson.id &&
+            (bm?.id === 'bnim-1796871299987-y2od' ||
+              bm?.chapter_id === 'chap-custom-1796871299987' ||
+              /違うチャプター|何何？カテゴリ？/.test(`${bm?.chapter_name || ''} ${bm?.category || ''}`))
+          )
+      );
+      const existingShojiArtemis = state.bniMemberships.find(
+        (bm: any) => bm?.person_id === shojiPerson.id && bm?.chapter_id === 'chap-bni-14'
+      );
+      if (!existingShojiArtemis) {
+        state.bniMemberships.unshift({
+          id: 'bnim-shoji-1',
+          tenant_id: 'tenant-001',
+          person_id: shojiPerson.id,
+          chapter_id: 'chap-bni-14',
+          chapter_name: 'ARTEMISチャプター',
+          region_name: '横浜セントラルリージョン (Yokohama Central)',
+          category: 'LEDランタンイベント演出「星空便」・税理士事務所・保険代理',
+          status: 'active',
+          joined_on: '2026-12-10',
+        });
+      } else {
+        existingShojiArtemis.chapter_name = 'ARTEMISチャプター';
+        existingShojiArtemis.region_name = '横浜セントラルリージョン (Yokohama Central)';
+        if (!existingShojiArtemis.category || /何何？カテゴリ？/.test(existingShojiArtemis.category)) {
+          existingShojiArtemis.category = 'LEDランタンイベント演出「星空便」・税理士事務所・保険代理';
+        }
+      }
+
+      if (!Array.isArray(state.organizationMemberships)) state.organizationMemberships = [];
+      if (!state.organizationMemberships.some((om: any) => om?.person_id === shojiPerson.id && /ランタン株式会社/.test(om?.organization_name || ''))) {
+        state.organizationMemberships.unshift({
+          id: 'om-shoji-lantern',
+          tenant_id: 'tenant-001',
+          person_id: shojiPerson.id,
+          organization_id: 'org-shoji-lantern',
+          organization_name: 'ランタン株式会社',
+          title: '代表',
+          is_current: true,
+        });
+      }
+
+      if (Array.isArray(state.meetings)) {
+        for (const m of state.meetings) {
+          if (
+            (m?.id === 'm-1796871299960-y6gmt' || (m?.participant_ids || []).includes(shojiPerson.id)) &&
+            m?.title === '庄司 絢子様と1to1面談'
+          ) {
+            m.title = '庄司 絢子様と1to1面談（横浜・ARTEMISチャプター / ランタン株式会社「星空便」・イベント協業）';
+          }
+        }
+      }
+    }
+  }
+
+  // 全テナント共通：会話文から誤生成された架空チャプター名（「違うチャプター」「同じチャプター」等）をサーバー側でも排除
+  const bogusChapterRegex = /彼は|彼女は|この人|その人|さっき|うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自チャプター|僕の|私の|この|その|あの|どの|各|所属|複数|いろんな|色々/;
+  if (Array.isArray(state.bniMemberships)) {
+    state.bniMemberships = state.bniMemberships.filter(
+      (bm: any) => !bogusChapterRegex.test(bm?.chapter_name || '')
+    );
+  }
+  if (Array.isArray(state.bniChapters)) {
+    state.bniChapters = state.bniChapters.filter(
+      (c: any) => !bogusChapterRegex.test(c?.chapter_name || '')
+    );
   }
 
   // テナントごとの同名人物重複・同日同一人物面談重複をサーバー側でも自動名寄せ（データ重複ゼロ保証）

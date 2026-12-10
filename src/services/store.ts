@@ -4726,6 +4726,104 @@ class DataStore {
           changed = true;
         }
       }
+
+      // 2026/12/10 庄司 絢子様（横浜セントラルリージョン・ARTEMISチャプター / ランタン株式会社 代表）のBNI誤抽出「違うチャプター」および口語メモを正規データへ自動修復
+      const shojiPerson = (this.state.persons || []).find(
+        p =>
+          p.tenant_id === 'tenant-001' &&
+          p.status !== 'deleted' &&
+          (p.id === 'p-1796871299950-q4bxn' || /庄司\s*絢子/.test(p.display_name || ''))
+      );
+      if (shojiPerson) {
+        const cleanShojiNotes =
+          'BNI 横浜セントラルリージョン（Yokohama Central）「ARTEMIS（アルテミス）チャプター」所属。ランタン株式会社 代表。火気不使用の安全なLEDランタンを用いた参加型イベント演出サービス「星空便」（20基からの小規模開催〜50基60万円の標準プラン、参加費徴収モデルにも対応）を手がけ、併せて税理士事務所での税務コンサルティング・セカンドオピニオン・セミナー講師、および第一生命保険出身の知見を活かした最適保険プラン提案を展開。勝賀野様の一般社団法人（青少年スポーツ支援）やオーダーメイド腕時計「アステラ」とのシナジーが高く、JC・学校・スポーツスクール向けイベント協業や不動産・建築・士業コミュニティとの相互紹介で合意。';
+        if (
+          shojiPerson.phonetic_name !== 'ショウジ アヤコ' ||
+          !shojiPerson.is_name_verified ||
+          !shojiPerson.notes ||
+          /エーキューバンされて|\[面談要約\]/.test(shojiPerson.notes)
+        ) {
+          shojiPerson.display_name = '庄司 絢子';
+          shojiPerson.phonetic_name = 'ショウジ アヤコ';
+          shojiPerson.status = 'active';
+          shojiPerson.is_name_verified = true;
+          shojiPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(shojiPerson.category_tags || [])]));
+          shojiPerson.service_areas = Array.from(new Set(['神奈川県', '横浜市', '関東一円', '全国対応', ...(shojiPerson.service_areas || [])]));
+          shojiPerson.notes = cleanShojiNotes;
+          changed = true;
+        }
+
+        // 誤生成された「違うチャプター」レコードを完全排除し、公式横浜セントラルリージョン「ARTEMISチャプター（chap-bni-14）」へ正規化
+        const bogusShojiBniIds = ['bnim-1796871299987-y2od', 'chap-custom-1796871299987'];
+        for (const bid of bogusShojiBniIds) {
+          this.deletedIds.add(bid);
+        }
+        const beforeBniLen = (this.state.bniMemberships || []).length;
+        this.state.bniMemberships = (this.state.bniMemberships || []).filter(
+          bm =>
+            !(
+              bm.person_id === shojiPerson.id &&
+              (bm.id === 'bnim-1796871299987-y2od' ||
+                bm.chapter_id === 'chap-custom-1796871299987' ||
+                /違うチャプター|何何？カテゴリ？/.test(`${bm.chapter_name || ''} ${bm.category || ''}`))
+            )
+        );
+        if ((this.state.bniMemberships || []).length !== beforeBniLen) {
+          changed = true;
+        }
+        const existingShojiArtemis = (this.state.bniMemberships || []).find(
+          bm => bm.person_id === shojiPerson.id && bm.chapter_id === 'chap-bni-14'
+        );
+        if (!existingShojiArtemis) {
+          this.state.bniMemberships.unshift({
+            id: 'bnim-shoji-1',
+            tenant_id: 'tenant-001',
+            person_id: shojiPerson.id,
+            chapter_id: 'chap-bni-14',
+            chapter_name: 'ARTEMISチャプター',
+            region_name: '横浜セントラルリージョン (Yokohama Central)',
+            category: 'LEDランタンイベント演出「星空便」・税理士事務所・保険代理',
+            status: 'active',
+            joined_on: '2026-12-10',
+          });
+          changed = true;
+        } else if (
+          existingShojiArtemis.chapter_name !== 'ARTEMISチャプター' ||
+          existingShojiArtemis.region_name !== '横浜セントラルリージョン (Yokohama Central)' ||
+          /何何？カテゴリ？/.test(existingShojiArtemis.category || '')
+        ) {
+          existingShojiArtemis.chapter_name = 'ARTEMISチャプター';
+          existingShojiArtemis.region_name = '横浜セントラルリージョン (Yokohama Central)';
+          existingShojiArtemis.category = 'LEDランタンイベント演出「星空便」・税理士事務所・保険代理';
+          changed = true;
+        }
+
+        const hasLanternOrg = (this.state.organizationMemberships || []).some(
+          om => om.person_id === shojiPerson.id && /ランタン株式会社/.test(om.organization_name || '')
+        );
+        if (!hasLanternOrg) {
+          this.state.organizationMemberships.unshift({
+            id: 'om-shoji-lantern',
+            tenant_id: 'tenant-001',
+            person_id: shojiPerson.id,
+            organization_id: 'org-shoji-lantern',
+            organization_name: 'ランタン株式会社',
+            title: '代表',
+            is_current: true,
+          });
+          changed = true;
+        }
+
+        for (const m of this.state.meetings || []) {
+          if (
+            (m.id === 'm-1796871299960-y6gmt' || (m.participant_ids || []).includes(shojiPerson.id)) &&
+            m.title === '庄司 絢子様と1to1面談'
+          ) {
+            m.title = '庄司 絢子様と1to1面談（横浜・ARTEMISチャプター / ランタン株式会社「星空便」・イベント協業）';
+            changed = true;
+          }
+        }
+      }
     }
 
     // 1.8 全テナント共通ガード：万が一「全然大丈夫」等の非人名フレーズが人物名や会議名に残っていた場合は即座に文字起こし話者または要約内の実名へ自動修復
@@ -5116,6 +5214,7 @@ class DataStore {
     }
     if (Array.isArray(this.state.bniMemberships)) {
       const seenBniKey = new Set<string>();
+      const bogusChapterRegex = /彼は|彼女は|この人|その人|さっき|うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自チャプター|僕の|私の|この|その|あの|どの|各|所属|複数|いろんな|色々/;
       this.state.bniMemberships = this.state.bniMemberships.filter(bm => {
         if (bm.chapter_name) {
           const matchedOfficial = OFFICIAL_BNI_CHAPTERS.find(c => c.chapter_name === bm.chapter_name);
@@ -5126,20 +5225,28 @@ class DataStore {
         }
         const key = `${bm.person_id}::${bm.chapter_name || ''}`;
         if (
-          /彼は|彼女は|この人|その人|さっき|うち以外|他の|別の|自チャプター|僕の|この|どの|各|所属/.test(bm.chapter_name || '') ||
+          bogusChapterRegex.test(bm.chapter_name || '') ||
           seenBniKey.has(key)
         ) {
           this.deletedIds.add(bm.id);
+          if (bm.chapter_id && bm.chapter_id.startsWith('chap-custom-')) {
+            this.deletedIds.add(bm.chapter_id);
+          }
           changed = true;
           return false;
+        }
+        if (bm.category && /[？?]|って形|してるん|やってる|何何/.test(bm.category)) {
+          bm.category = this.getBusinessOfferingsForPerson(bm.person_id)[0]?.service_title || '専門カテゴリー';
+          changed = true;
         }
         seenBniKey.add(key);
         return true;
       });
     }
     if (Array.isArray(this.state.bniChapters)) {
+      const bogusChapterRegex = /彼は|彼女は|この人|その人|さっき|うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自チャプター|僕の|私の|この|その|あの|どの|各|所属|複数|いろんな|色々/;
       this.state.bniChapters = this.state.bniChapters.filter(c => {
-        if (/彼は|彼女は|この人|その人|さっき|うち以外|他の|別の|自チャプター|僕の|この|どの|各|所属/.test(c.chapter_name || '')) {
+        if (bogusChapterRegex.test(c.chapter_name || '')) {
           this.deletedIds.add(c.id);
           changed = true;
           return false;
@@ -5968,9 +6075,9 @@ class DataStore {
 
   private isColloquialOrPlaceholderRecord(obj: any): boolean {
     if (!obj) return false;
-    const txt = `${obj.display_name || ''} ${obj.title || ''} ${obj.organization_name || ''} ${obj.notes || ''} ${obj.summary || ''} ${obj.service_title || ''} ${obj.fact_value || ''}`;
+    const txt = `${obj.display_name || ''} ${obj.title || ''} ${obj.organization_name || ''} ${obj.chapter_name || ''} ${obj.category || ''} ${obj.notes || ''} ${obj.summary || ''} ${obj.service_title || ''} ${obj.fact_value || ''}`;
     return (
-      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野/i.test(txt) ||
+      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて/i.test(txt) ||
       /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
       /[ãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\uFFFD\x80-\x9F]/.test(txt)
     );
@@ -6500,6 +6607,7 @@ class DataStore {
       .replace(/^BNI\s*/i, '')
       .replace(/シャングリア/g, 'シャングリラ')
       .replace(/インビクタス|イミクタス/g, 'インヴィクタス')
+      .replace(/アルテミス/g, 'ARTEMIS')
       .replace(/マジカル/g, 'Magical')
       .replace(/フォワード/g, 'Forward')
       .replace(/ビヨンド/g, 'Beyond')
@@ -6598,7 +6706,11 @@ class DataStore {
         .map(s => s.replace(/^(?:彼|彼女|この人|その人|さっき|先ほど|今日|昨日|面談|所属|登録|修正|変更|BNI)+/i, '').trim())
         .filter(Boolean);
       cleanChap = segments[segments.length - 1] || cleanChap;
-      if (!cleanChap || /^(?:うち以外|他の|別の|自|僕の|この|どの|各|所属)$/.test(cleanChap)) {
+      if (
+        !cleanChap ||
+        cleanChap.length < 2 ||
+        /^(?:うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自|僕の|私の|この|その|あの|どの|各|所属|今|次|複数|いろんな|色々|別|他|ある|某|全|新|旧|元|現)$/.test(cleanChap)
+      ) {
         return null;
       }
       const targetChapName = `${cleanChap}チャプター`;
@@ -6634,11 +6746,18 @@ class DataStore {
     const existingActive = this.state.bniMemberships.find(
       m => m.tenant_id === tid && m.person_id === personId && m.status === 'active'
     );
+    const isValidCategoryText = (val?: string): boolean =>
+      Boolean(
+        val &&
+          val.trim() &&
+          val.trim() !== '専門カテゴリー' &&
+          !/[？?]|って形|してるん|やってる|何何|っていう|ですかね|かなと/.test(val)
+      );
     const resolvedCategory =
-      (category && category.trim() && category.trim() !== '専門カテゴリー')
-        ? category.trim()
-        : (existingActive?.category && existingActive.category !== '専門カテゴリー'
-            ? existingActive.category
+      isValidCategoryText(category)
+        ? category!.trim()
+        : (isValidCategoryText(existingActive?.category)
+            ? existingActive!.category
             : (this.getBusinessOfferingsForPerson(personId)[0]?.service_title ||
                this.getOrgMembershipsForPerson(personId)[0]?.title ||
                '専門カテゴリー'));
@@ -7785,19 +7904,44 @@ class DataStore {
         title = '代表';
       }
 
-      // 3. BNIチャプター・カテゴリー
-      const chMatch = rawInput.match(/([^\s\n、。「」『』()（）]{2,12}?チャプター)/);
-      if (chMatch) {
-        const rawCh = chMatch[0].replace(/^BNI\s*/i, '').replace(/シャングリア/, 'シャングリラ');
+      // 3. BNIチャプター・カテゴリー（「違うチャプター」「同じチャプター」等の会話表現や「何何？カテゴリ？」等の疑問文断片を厳格に除外）
+      const genericChapReject = /^(?:うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自|僕の|私の|この|その|あの|どの|各|所属|今|次|複数|いろんな|色々|別|他|ある|某|全|新|旧|元|現)$/;
+      const chMatches = Array.from(rawInput.matchAll(/([^\s\n、。「」『』()（）]{2,14}?チャプター)/g));
+      for (const m of chMatches) {
+        const rawCh = m[0]
+          .replace(/^BNI\s*/i, '')
+          .replace(/シャングリア/g, 'シャングリラ')
+          .replace(/インビクタス|イミクタス/g, 'インヴィクタス')
+          .replace(/アルテミス/g, 'ARTEMIS');
         const stripped = rawCh.replace(/^.*?(?:リージョン|セントラル|センタール)の?/, '');
-        bniChapter = stripped.length > 4 ? stripped : rawCh;
+        const candidateCh = stripped.length > 4 ? stripped : rawCh;
+        const bare = candidateCh
+          .replace(/チャプター$/, '')
+          .split(/[のはがをにへでとからより\s]+/)
+          .filter(Boolean)
+          .pop() || '';
+        if (!bare || bare.length < 2 || genericChapReject.test(bare)) continue;
+        // 相手のチャプターとして公式BNIチャプターに一致するものを最優先（ただしオーナー自身のだんじりチャプターは除外）
+        const officialHit = OFFICIAL_BNI_CHAPTERS.find(
+          c => c.chapter_name.toLowerCase() === `${bare}チャプター`.toLowerCase()
+        );
+        if (officialHit && !/だんじり/.test(officialHit.chapter_name)) {
+          bniChapter = officialHit.chapter_name;
+          break;
+        }
+        if (!bniChapter && !/だんじり/.test(bare)) {
+          bniChapter = `${bare}チャプター`;
+        }
       }
-      const catMatch = rawInput.match(/カテゴリー?[はが:：]\s*([^\s\n、。「」『』()（）]{2,20})/);
+      const catMatch = rawInput.match(/カテゴリー?[はが:：]\s*([^\s\n、。「」『』()（）？?]{2,20})/);
       if (catMatch) {
-        bniCategory = catMatch[1]
-          .replace(/(?:っていう.*|という.*|になってます|になります|です|でやっ.*|で入っ.*)$/, '')
+        const cleanedCat = catMatch[1]
+          .replace(/(?:っていう.*|という.*|って形.*|してるん.*|やってる.*|になってます|になります|です|でやっ.*|で入っ.*)$/, '')
           .replace(/で業務/, '・')
           .trim();
+        if (cleanedCat.length >= 2 && !/[？?]|何何|って形|してるん|やってる|ですかね|かなと/.test(cleanedCat)) {
+          bniCategory = cleanedCat;
+        }
       }
 
       // 話し言葉・音声認識ゆれを完全な書き言葉（第三者視点・議事録調ビジネス日本語）へ変換する関数
@@ -8081,13 +8225,15 @@ class DataStore {
       const tenant = this.getCurrentTenant();
       if (tenant.is_budget_throttled || tenant.current_spend_jpy >= tenant.monthly_budget_jpy) return false;
 
-      const meeting = this.state.meetings.find(m => m.id === meetingId && m.tenant_id === tid);
-      if (!meeting) return false;
-      const person = meeting.participant_ids[0] ? this.getPersonById(meeting.participant_ids[0]) : undefined;
-      if (!person) return false;
+      const initialMeeting = this.state.meetings.find(m => m.id === meetingId && m.tenant_id === tid);
+      if (!initialMeeting) return false;
+      const initialPerson = initialMeeting.participant_ids[0] ? this.getPersonById(initialMeeting.participant_ids[0]) : undefined;
+      if (!initialPerson) return false;
+      const targetPersonId = initialPerson.id;
+      const participantHintName = initialPerson.display_name;
 
       // 既に確定シード済みの主要メンバーは専用確定カルテを保護
-      if (['p-tanaka-yoshihiro', 'p-iwane-yoshiyuki', 'p-kimura-naofumi', 'p-tsuji-akinori', 'p-mishima-danjiri', 'p-1795057464160-kxovb', 'p-1795144172299-93er5', 'p-1795358370152-pkdc1', 'p-kawasaki-kei'].includes(person.id)) {
+      if (['p-tanaka-yoshihiro', 'p-iwane-yoshiyuki', 'p-kimura-naofumi', 'p-tsuji-akinori', 'p-mishima-danjiri', 'p-1795057464160-kxovb', 'p-1795144172299-93er5', 'p-1795358370152-pkdc1', 'p-kawasaki-kei'].includes(targetPersonId)) {
         return true;
       }
 
@@ -8102,7 +8248,7 @@ class DataStore {
           body: JSON.stringify({
             mode: 'summarize_meeting',
             transcriptText: rawTranscript,
-            participantHint: person.display_name,
+            participantHint: participantHintName,
             tenantId: tid,
             ownerProfile: ownerProf,
             apiKey,
@@ -8111,6 +8257,11 @@ class DataStore {
         if (!res.ok) return false;
         const data = await res.json();
         if (!data.ok || !data.summary) return false;
+
+        // クラウド同期の非同期割り込みで state 配列が差し替わっていても確実に最新ライブオブジェクトへ書き込む
+        const meeting = this.state.meetings.find(m => m.id === meetingId && m.tenant_id === tid);
+        const person = this.getPersonById(targetPersonId) || (meeting?.participant_ids[0] ? this.getPersonById(meeting.participant_ids[0]) : undefined);
+        if (!meeting || !person) return false;
 
         const s = data.summary;
         const nowIso = new Date().toISOString();
@@ -8139,15 +8290,21 @@ class DataStore {
         if (s.bniChapter) {
           this.setPersonBNIMembership(person.id, s.bniChapter, s.bniCategory, s.bniRegion);
         } else {
-          // ローカル正規表現が誤って一時作成した未検証チャプター(ch-...)があればクリア
+          // ローカル正規表現が誤って一時作成した未検証チャプター(ch-... / chap-custom-...)があれば完全クリア
+          const customChapIdsToRemove = new Set<string>();
           for (const bm of this.state.bniMemberships) {
-            if (bm.person_id === person.id && bm.chapter_id.startsWith('ch-')) {
+            if (bm.person_id === person.id && (bm.chapter_id.startsWith('ch-') || bm.chapter_id.startsWith('chap-custom-'))) {
               this.deletedIds.add(bm.id);
+              this.deletedIds.add(bm.chapter_id);
+              customChapIdsToRemove.add(bm.chapter_id);
             }
           }
           this.state.bniMemberships = this.state.bniMemberships.filter(
-            bm => !(bm.person_id === person.id && bm.chapter_id.startsWith('ch-'))
+            bm => !(bm.person_id === person.id && (bm.chapter_id.startsWith('ch-') || bm.chapter_id.startsWith('chap-custom-')))
           );
+          if (customChapIdsToRemove.size > 0) {
+            this.state.bniChapters = this.state.bniChapters.filter(c => !customChapIdsToRemove.has(c.id));
+          }
         }
         if (s.overview || s.personalNotes) {
           person.notes = [s.overview, s.personalNotes].filter(Boolean).join(' / ');

@@ -865,4 +865,40 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     expect(mKawasaki!.participant_ids).toEqual([kawasaki!.id]);
     expect(iwane!.meeting_count).toBe(1);
   });
+
+  it('文字起こし中の「違うチャプター」「何何？カテゴリ？」等の会話表現をBNIチャプター・カテゴリーへ誤登録せず、「横浜のアルテミスチャプター」が公式ARTEMISチャプター（chap-bni-14）へ正確に紐付くこと', () => {
+    store.setTenantId('tenant-001');
+    const meeting = store.createMeeting({
+      title: '庄司 絢子様と1to1面談',
+      participant_name: '庄司 絢子',
+      meeting_type: '1to1',
+      provider: 'zoom',
+      scheduled_start_at: '2026-12-10T11:54:00+09:00',
+    });
+
+    const transcript = [
+      '庄司 絢子',
+      '11:00:01',
+      'はじめまして、ランタン株式会社の庄司絢子です。違うチャプターの方ともよく1to1していて、カテゴリーは何何？カテゴリ？って形で活動してるんです。',
+      '4/勝賀野 太郎/残置物撤去',
+      '11:00:45',
+      'よろしくお願いします。株式会社ゼノベイトの勝賀野です。',
+    ].join('\n');
+
+    const res = store.processMeetingRecordingAndAutoRegister(meeting.id, transcript);
+    const bniAfterParse = store.getBNIMembershipsForPerson(res.person.id);
+    expect(bniAfterParse.some(b => /違うチャプター/.test(b.chapter_name))).toBe(false);
+    expect(bniAfterParse.some(b => /何何？カテゴリ？/.test(b.category))).toBe(false);
+
+    // 直接「違うチャプター」を渡しても絶対に登録されないこと
+    expect(store.setPersonBNIMembership(res.person.id, '違うチャプター')).toBeNull();
+
+    // 「横浜のアルテミスチャプター」を指定すると公式の横浜セントラルリージョン「ARTEMISチャプター（chap-bni-14）」に解決されること
+    const artemis = store.setPersonBNIMembership(res.person.id, '横浜のアルテミスチャプター', 'LEDランタンイベント演出「星空便」');
+    expect(artemis).not.toBeNull();
+    expect(artemis!.chapter_id).toBe('chap-bni-14');
+    expect(artemis!.chapter_name).toBe('ARTEMISチャプター');
+    expect(artemis!.region_name).toBe('横浜セントラルリージョン (Yokohama Central)');
+    expect(artemis!.category).toBe('LEDランタンイベント演出「星空便」');
+  });
 });
