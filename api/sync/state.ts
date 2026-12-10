@@ -226,7 +226,7 @@ function isMojibakeString(s?: string): boolean {
 function isColloquialOrPlaceholder(item: any): boolean {
   const txt = `${item?.display_name || ''} ${item?.title || ''} ${item?.organization_name || ''} ${item?.chapter_name || ''} ${item?.category || ''} ${item?.notes || ''} ${item?.summary || ''} ${item?.service_title || ''} ${item?.fact_value || ''}`;
   return (
-    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて/i.test(txt) ||
+    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
     /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
     isMojibakeString(txt)
   );
@@ -1101,6 +1101,50 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
         }
       }
     }
+
+    // 2026/11/28 石川 魁我 様（大阪北東・ナインダーツチャプター / 大阪市本町オーダースーツ・枚方JC拡大委員長）をサーバー側でも正規化
+    const ishikawaPerson = state.persons.find(
+      (p: any) =>
+        p?.tenant_id === 'tenant-001' &&
+        p?.status !== 'deleted' &&
+        (p?.id === 'p-1795835265477-zompq' || /石川\s*魁我/.test(p?.display_name || ''))
+    );
+    if (ishikawaPerson) {
+      ishikawaPerson.display_name = '石川 魁我';
+      ishikawaPerson.phonetic_name = 'イシカワ カイガ';
+      ishikawaPerson.status = 'active';
+      ishikawaPerson.is_name_verified = true;
+      ishikawaPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(ishikawaPerson.category_tags || [])]));
+      ishikawaPerson.office_address = ishikawaPerson.office_address || '大阪市本町（枚方市駅周辺へ2店舗目出店予定）';
+      ishikawaPerson.service_areas = Array.from(new Set(['大阪府', '大阪市本町', '枚方市', '全国対応', ...(ishikawaPerson.service_areas || [])]));
+      if (!ishikawaPerson.notes || /\[面談要約\]|喋っとったんすよ|保険な屋さん/.test(ishikawaPerson.notes)) {
+        ishikawaPerson.notes =
+          'BNI 大阪北東リージョン（Osaka North East）「ナインダーツチャプター」所属。大阪市本町にてオーダースーツおよびオーダーローファー（価格70,000円・納期約2ヶ月）の仕立て店舗を運営（仕立て歴7年）。体験価値を重視した接客とGoogleマップ（MEO）集客で安定集客し、半年以内に地元・枚方市駅周辺へ2店舗目の出店を計画。法人忘年会・周年記念向けの体験型ギフトチケット（10万〜15万円）事業も展開。枚方青年会議所（枚方JC）拡大委員長（目標80名）。勝賀野様のAI古物査定ツール「カンテノ」の就労継続支援事業者への導入提案、枚方JCへの若手事業者紹介、およびカスタム腕時計「アステラ」の店舗連携で合意。';
+      }
+      if (Array.isArray(state.meetings)) {
+        for (const m of state.meetings) {
+          if (
+            (m?.id === 'm-1795835265484-maay1' || (m?.participant_ids || []).includes(ishikawaPerson.id)) &&
+            m?.title === '石川 魁我様と1to1面談'
+          ) {
+            m.title = '石川 魁我様と1to1面談（大阪北東・ナインダーツチャプター / オーダースーツ・枚方JC連携）';
+          }
+        }
+      }
+    }
+
+    // 過去AI自動生成で途中切れ・「（3名）さん」「様さん」になった仮カルテ表示名をサーバー側でも整形
+    const provisionalNameFixes: Record<string, string> = {
+      'p-1795835287698-lp5bu': '鈴鹿の就労支援事業者（石川様の後輩・観葉植物・B型支援）',
+      'p-1795835287705-a4p9n': '枚方・牧野エリアの若手事業者（3名・バーマスター・後輩経営者）',
+      'p-1796871321723-2qkno': '坂様（さかえり様 / 不動産・BNIシナジーチャプター）',
+      'p-1796871321771-dgc4t': '枚方JCイベント担当者（枚方青年会議所・オーダースーツ）',
+    };
+    for (const p of state.persons) {
+      if (p?.tenant_id === 'tenant-001' && provisionalNameFixes[p.id]) {
+        p.display_name = provisionalNameFixes[p.id];
+      }
+    }
   }
 
   // 全テナント共通：会話文から誤生成された架空チャプター名（「違うチャプター」「同じチャプター」等）をサーバー側でも排除
@@ -1226,11 +1270,39 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
     }
     for (const p of state.persons) {
       if (!p || p.status === 'deleted') continue;
-      const actualCount = completedMeetings.filter(
-        (m: any) => Array.isArray(m.participant_ids) && m.participant_ids.includes(p.id)
-      ).length;
+      const personCompleted = completedMeetings
+        .filter((m: any) => Array.isArray(m.participant_ids) && m.participant_ids.includes(p.id))
+        .sort((a: any, b: any) => new Date(b.scheduled_start_at || 0).getTime() - new Date(a.scheduled_start_at || 0).getTime());
+      const actualCount = personCompleted.length;
       if (actualCount > 0 && p.meeting_count !== actualCount) {
         p.meeting_count = actualCount;
+      }
+      if (actualCount > 0) {
+        const latestAt = personCompleted[0].scheduled_start_at;
+        if (latestAt && (!p.last_interacted_at || new Date(latestAt).getTime() > new Date(p.last_interacted_at).getTime())) {
+          p.last_interacted_at = latestAt;
+        }
+        if (!p.notes || /^\s*\[面談要約\]/.test(p.notes) || /^この会議は、/.test(String(p.notes).trim())) {
+          const latestTr = Array.isArray(state.transcripts)
+            ? state.transcripts.find(
+                (t: any) =>
+                  t &&
+                  personCompleted.some((m: any) => m.id === t.meeting_id) &&
+                  t.summary &&
+                  !/^\s*\[面談要約\]/.test(t.summary) &&
+                  !/^この会議は、/.test(String(t.summary).trim())
+              )
+            : undefined;
+          if (latestTr?.summary) {
+            const cleanOverview = String(latestTr.summary)
+              .split(/\n・/)[0]
+              .replace(/^この会議は、.*?。?\s*/, '')
+              .trim();
+            if (cleanOverview.length >= 20) {
+              p.notes = cleanOverview;
+            }
+          }
+        }
       }
     }
   }

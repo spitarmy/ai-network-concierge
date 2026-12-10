@@ -901,4 +901,34 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     expect(artemis!.region_name).toBe('横浜セントラルリージョン (Yokohama Central)');
     expect(artemis!.category).toBe('LEDランタンイベント演出「星空便」');
   });
+
+  it('面談記録登録時に最終面談日(last_interacted_at)が必ず同期され、口語ドラフト「[面談要約]」が残った人物メモもAI議事録要約から自動アップグレードされること', () => {
+    store.setTenantId('tenant-001');
+    const meeting = store.createMeeting({
+      title: 'テスト 太郎様と1to1面談',
+      participant_name: 'テスト 太郎',
+      meeting_type: '1to1',
+      provider: 'zoom',
+      scheduled_start_at: '2026-12-11T10:00:00+09:00',
+    });
+    const res = store.processMeetingRecordingAndAutoRegister(
+      meeting.id,
+      'テスト 太郎\n10:00:01\nこんにちは、大阪市本町でオーダースーツ店をやっています。よろしくお願いします。\n4/勝賀野 太郎/残置物撤去\n10:00:30\nよろしくお願いします。'
+    );
+    expect(res.person.last_interacted_at).toBeTruthy();
+
+    // 古い非同期競合を模倣して notes に口語ドラフト・last_interacted_at に未設定を入れ、議事録にはクリーン要約を設定
+    res.person.notes = '[面談要約] テスト 太郎様。話題: 喋っとったんすよ / 約束: またご紹介させてください';
+    res.person.last_interacted_at = undefined;
+    const tr = store.getTranscriptForMeeting(meeting.id);
+    expect(tr).toBeDefined();
+    tr!.summary =
+      '大阪市本町にてオーダースーツ店舗を運営するテスト太郎様との1to1面談。体験型ギフトチケット事業と相互紹介で合意した。\n・大阪市本町で店舗運営。';
+
+    store.reconcileLegacyAndDuplicateData();
+    const updated = store.getPersonById(res.person.id);
+    expect(updated?.last_interacted_at).toBe('2026-12-11T10:00:00+09:00');
+    expect(updated?.notes).toContain('大阪市本町にてオーダースーツ店舗を運営するテスト太郎様との1to1面談');
+    expect(updated?.notes).not.toContain('[面談要約]');
+  });
 });

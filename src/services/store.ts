@@ -4824,6 +4824,60 @@ class DataStore {
           }
         }
       }
+
+      // 2026/11/28 石川 魁我様（大阪北東・ナインダーツチャプター / 大阪市本町オーダースーツ・枚方JC拡大委員長）の口語メモ・フリガナ・活動エリア・紹介先仮カルテ名称を修復
+      const ishikawaPerson = (this.state.persons || []).find(
+        p =>
+          p.tenant_id === 'tenant-001' &&
+          p.status !== 'deleted' &&
+          (p.id === 'p-1795835265477-zompq' || /石川\s*魁我/.test(p.display_name || ''))
+      );
+      if (ishikawaPerson) {
+        const cleanIshikawaNotes =
+          'BNI 大阪北東リージョン（Osaka North East）「ナインダーツチャプター」所属。大阪市本町にてオーダースーツおよびオーダーローファー（価格70,000円・納期約2ヶ月）の仕立て店舗を運営（仕立て歴7年）。体験価値を重視した接客とGoogleマップ（MEO）集客で安定集客し、半年以内に地元・枚方市駅周辺へ2店舗目の出店を計画。法人忘年会・周年記念向けの体験型ギフトチケット（10万〜15万円）事業も展開。枚方青年会議所（枚方JC）拡大委員長（目標80名）。勝賀野様のAI古物査定ツール「カンテノ」の就労継続支援事業者への導入提案、枚方JCへの若手事業者紹介、およびカスタム腕時計「アステラ」の店舗連携で合意。';
+        if (
+          ishikawaPerson.phonetic_name !== 'イシカワ カイガ' ||
+          !ishikawaPerson.is_name_verified ||
+          !ishikawaPerson.office_address ||
+          !ishikawaPerson.service_areas ||
+          ishikawaPerson.service_areas.length === 0 ||
+          !ishikawaPerson.notes ||
+          /\[面談要約\]|喋っとったんすよ|保険な屋さん/.test(ishikawaPerson.notes)
+        ) {
+          ishikawaPerson.display_name = '石川 魁我';
+          ishikawaPerson.phonetic_name = 'イシカワ カイガ';
+          ishikawaPerson.status = 'active';
+          ishikawaPerson.is_name_verified = true;
+          ishikawaPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(ishikawaPerson.category_tags || [])]));
+          ishikawaPerson.office_address = ishikawaPerson.office_address || '大阪市本町（枚方市駅周辺へ2店舗目出店予定）';
+          ishikawaPerson.service_areas = Array.from(new Set(['大阪府', '大阪市本町', '枚方市', '全国対応', ...(ishikawaPerson.service_areas || [])]));
+          ishikawaPerson.notes = cleanIshikawaNotes;
+          changed = true;
+        }
+        for (const m of this.state.meetings || []) {
+          if (
+            (m.id === 'm-1795835265484-maay1' || (m.participant_ids || []).includes(ishikawaPerson.id)) &&
+            m.title === '石川 魁我様と1to1面談'
+          ) {
+            m.title = '石川 魁我様と1to1面談（大阪北東・ナインダーツチャプター / オーダースーツ・枚方JC連携）';
+            changed = true;
+          }
+        }
+      }
+
+      // 過去AI自動生成で20文字途中切れ・「（3名）さん」「様さん」になった仮カルテ表示名を自然な表記へ自動整形
+      const provisionalNameFixes: Record<string, string> = {
+        'p-1795835287698-lp5bu': '鈴鹿の就労支援事業者（石川様の後輩・観葉植物・B型支援）',
+        'p-1795835287705-a4p9n': '枚方・牧野エリアの若手事業者（3名・バーマスター・後輩経営者）',
+        'p-1796871321723-2qkno': '坂様（さかえり様 / 不動産・BNIシナジーチャプター）',
+        'p-1796871321771-dgc4t': '枚方JCイベント担当者（枚方青年会議所・オーダースーツ）',
+      };
+      for (const p of this.state.persons || []) {
+        if (p.tenant_id === 'tenant-001' && provisionalNameFixes[p.id] && p.display_name !== provisionalNameFixes[p.id]) {
+          p.display_name = provisionalNameFixes[p.id];
+          changed = true;
+        }
+      }
     }
 
     // 1.8 全テナント共通ガード：万が一「全然大丈夫」等の非人名フレーズが人物名や会議名に残っていた場合は即座に文字起こし話者または要約内の実名へ自動修復
@@ -5454,12 +5508,41 @@ class DataStore {
     }
     for (const p of this.state.persons || []) {
       if (p.tenant_id !== tid || p.status === 'deleted') continue;
-      const actualCount = completedMeetingsForCount.filter(
-        m => Array.isArray(m.participant_ids) && m.participant_ids.includes(p.id)
-      ).length;
+      const personCompleted = completedMeetingsForCount
+        .filter(m => Array.isArray(m.participant_ids) && m.participant_ids.includes(p.id))
+        .sort((a, b) => new Date(b.scheduled_start_at || 0).getTime() - new Date(a.scheduled_start_at || 0).getTime());
+      const actualCount = personCompleted.length;
       if (actualCount > 0 && p.meeting_count !== actualCount) {
         p.meeting_count = actualCount;
         changed = true;
+      }
+      if (actualCount > 0) {
+        const latestAt = personCompleted[0].scheduled_start_at;
+        if (latestAt && (!p.last_interacted_at || new Date(latestAt).getTime() > new Date(p.last_interacted_at).getTime())) {
+          p.last_interacted_at = latestAt;
+          changed = true;
+        }
+        // 過去の非同期同期競合で「[面談要約] ...」等の口語ドラフトやZoom定型文「この会議は、」が notes に残っている場合、確定済み議事録要約から自動アップグレード
+        if (!p.notes || /^\s*\[面談要約\]/.test(p.notes) || /^この会議は、/.test(p.notes.trim())) {
+          const latestTr = (this.state.transcripts || []).find(
+            t =>
+              t.tenant_id === tid &&
+              personCompleted.some(m => m.id === t.meeting_id) &&
+              t.summary &&
+              !/^\s*\[面談要約\]/.test(t.summary) &&
+              !/^この会議は、/.test(t.summary.trim())
+          );
+          if (latestTr?.summary) {
+            const cleanOverview = latestTr.summary
+              .split(/\n・/)[0]
+              .replace(/^この会議は、.*?。?\s*/, '')
+              .trim();
+            if (cleanOverview.length >= 20) {
+              p.notes = cleanOverview;
+              changed = true;
+            }
+          }
+        }
       }
     }
 
@@ -6077,7 +6160,7 @@ class DataStore {
     if (!obj) return false;
     const txt = `${obj.display_name || ''} ${obj.title || ''} ${obj.organization_name || ''} ${obj.chapter_name || ''} ${obj.category || ''} ${obj.notes || ''} ${obj.summary || ''} ${obj.service_title || ''} ${obj.fact_value || ''}`;
     return (
-      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて/i.test(txt) ||
+      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
       /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
       /[ãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\uFFFD\x80-\x9F]/.test(txt)
     );
@@ -8166,10 +8249,14 @@ class DataStore {
       }
     }
 
-    // 会議ステータスを完了に更新
+    // 会議ステータスを完了に更新・最終面談日を人物カルテへ同期
     meeting.recording_status = 'completed';
     meeting.status = 'completed';
     meeting.updated_at = new Date().toISOString();
+    const interactionTs = meeting.scheduled_start_at || new Date().toISOString();
+    if (!person.last_interacted_at || new Date(interactionTs).getTime() >= new Date(person.last_interacted_at).getTime()) {
+      person.last_interacted_at = interactionTs;
+    }
 
     // 録音レコードを追加（または既存を更新）
     const existingRec = this.state.recordings.find(r => r.meeting_id === meeting.id);
@@ -8395,9 +8482,24 @@ class DataStore {
                 (p.display_name || '').replace(/（.*?）|\(.*?\)/g, '').replace(/[\s　様さん氏]+/g, '') === normRelName
             );
             if (!targetRelPerson) {
-              const displayWithSub = relItem.subtitle
-                ? `${rawRelName}さん（${relItem.subtitle.slice(0, 20)}）`
-                : `${rawRelName}さん`;
+              const isGenericOrGroup = /(?:事業者|担当者|経営者|知人|メンバー|後輩|先輩|関係者|代表|名|方)[）)]?$/.test(rawRelName) || /[）)]$/.test(rawRelName);
+              const nameWithHonorific = isGenericOrGroup ? rawRelName : `${rawRelName}さん`;
+              let cleanSub = (relItem.subtitle || '').trim();
+              if (cleanSub.length > 34) {
+                const cutParts = cleanSub.split(/[・、,/／\s]+/);
+                let built = '';
+                for (const part of cutParts) {
+                  const candidate = built ? `${built}・${part}` : part;
+                  if (candidate.length > 34 && built) break;
+                  built = candidate;
+                }
+                cleanSub = built.length <= 36 ? built : cleanSub.slice(0, 34);
+              }
+              const displayWithSub = cleanSub && !nameWithHonorific.includes(cleanSub)
+                ? (/[）)]$/.test(nameWithHonorific)
+                    ? `${nameWithHonorific.replace(/[）)]$/, '')} / ${cleanSub}）`
+                    : `${nameWithHonorific}（${cleanSub}）`)
+                : nameWithHonorific;
               targetRelPerson = this.createPerson({
                 display_name: displayWithSub,
                 status: 'provisional',
@@ -8441,6 +8543,10 @@ class DataStore {
         }
 
         person.meeting_count = Math.max(1, person.meeting_count || 0);
+        const latestInteraction = meeting.scheduled_start_at || nowIso;
+        if (!person.last_interacted_at || new Date(latestInteraction).getTime() >= new Date(person.last_interacted_at).getTime()) {
+          person.last_interacted_at = latestInteraction;
+        }
         person.updated_at = nowIso;
         meeting.updated_at = nowIso;
         this.reconcileLegacyAndDuplicateData();
