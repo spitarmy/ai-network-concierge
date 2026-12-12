@@ -917,7 +917,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
                     setVoiceStep(2);
                     await Promise.race([
                       store.refineMeetingSummaryWithAI(res.meeting.id, transcriptInput.trim()),
-                      new Promise(resolve => setTimeout(resolve, 35000)),
+                      new Promise(resolve => setTimeout(resolve, 60000)),
                     ]);
                     setVoiceStep(3);
                     await store.pushStateToCloud().catch(() => {});

@@ -22,6 +22,8 @@ const SAMPLE_IDS = new Set([
   'fact-top-m-1795144181470-t0mdy-ai', 'fact-prom-m-1795144181470-t0mdy-ai',
   // 2026/12/10 庄司絢子様の文字起こし会話文から誤抽出された「違うチャプター」IDをサーバー側でも永久遮断
   'bnim-1796871299987-y2od', 'chap-custom-1796871299987',
+  // 2026/12/08 参加者0名・2分間の空Zoomテスト会議を除去
+  'm-zoom-weSJBv05TKOHFCOunWg0JQ',
 ]);
 
 declare global {
@@ -1144,6 +1146,25 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
       if (p?.tenant_id === 'tenant-001' && provisionalNameFixes[p.id]) {
         p.display_name = provisionalNameFixes[p.id];
       }
+      if (p?.tenant_id === 'tenant-001' && typeof p.notes === 'string' && /\[会話言及メモを統合\]:?\s*/.test(p.notes)) {
+        p.notes = p.notes.replace(/\n?\[会話言及メモを統合\]:?\s*/g, '\n').trim();
+      }
+    }
+    if (Array.isArray(state.facts)) {
+      for (const f of state.facts) {
+        if (f?.tenant_id === 'tenant-001' && f?.fact_category === 'promise' && /^(?:高野陽行|勝賀野|川崎景|チーム全体)[:：]\s*/.test(f?.fact_value || '')) {
+          f.fact_value = String(f.fact_value)
+            .replace(/^高野陽行[:：]\s*/, '高野陽行様が')
+            .replace(/^勝賀野[:：]\s*/, '勝賀野様が')
+            .replace(/^川崎景[:：]\s*/, '川崎景様が')
+            .replace(/^チーム全体[:：]\s*/, 'チーム全体で');
+        }
+      }
+    }
+    if (Array.isArray(state.meetings)) {
+      state.meetings = state.meetings.filter(
+        (m: any) => !(m?.id === 'm-zoom-weSJBv05TKOHFCOunWg0JQ' && (!Array.isArray(m?.participant_ids) || m.participant_ids.length === 0))
+      );
     }
   }
 

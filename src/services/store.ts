@@ -4877,6 +4877,30 @@ class DataStore {
           p.display_name = provisionalNameFixes[p.id];
           changed = true;
         }
+        // メモ内の「[会話言及メモを統合]:」等の内部タグ表記を自然な書き言葉へ整形
+        if (p.tenant_id === 'tenant-001' && p.notes && /\[会話言及メモを統合\]:?\s*/.test(p.notes)) {
+          p.notes = p.notes.replace(/\n?\[会話言及メモを統合\]:?\s*/g, '\n').trim();
+          changed = true;
+        }
+      }
+
+      // 話者コロン形式（「高野陽行: 〜」「勝賀野: 〜」「チーム全体: 〜」）で残っていたZoom自動ToDoを第三者視点の書き言葉へ統一
+      for (const f of this.state.facts || []) {
+        if (f.tenant_id === 'tenant-001' && f.fact_category === 'promise' && /^(?:高野陽行|勝賀野|川崎景|チーム全体)[:：]\s*/.test(f.fact_value || '')) {
+          f.fact_value = f.fact_value
+            .replace(/^高野陽行[:：]\s*/, '高野陽行様が')
+            .replace(/^勝賀野[:：]\s*/, '勝賀野様が')
+            .replace(/^川崎景[:：]\s*/, '川崎景様が')
+            .replace(/^チーム全体[:：]\s*/, 'チーム全体で');
+          changed = true;
+        }
+      }
+
+      // 参加者0名・文字起こし無しの2分間テストZoom空レコード（m-zoom-weSJBv05TKOHFCOunWg0JQ）を除去
+      if ((this.state.meetings || []).some(m => m.id === 'm-zoom-weSJBv05TKOHFCOunWg0JQ' && (!m.participant_ids || m.participant_ids.length === 0))) {
+        this.deletedIds.add('m-zoom-weSJBv05TKOHFCOunWg0JQ');
+        this.state.meetings = (this.state.meetings || []).filter(m => m.id !== 'm-zoom-weSJBv05TKOHFCOunWg0JQ');
+        changed = true;
       }
     }
 
@@ -7917,11 +7941,6 @@ class DataStore {
         .map(u => u.text);
       const partnerTextJoined = externalSpokenLines.join('\n') || rawInput;
 
-      const sentenceList = rawInput
-        .split(/[\n。！!]/)
-        .map(s => s.replace(/^[^\s:：]{1,20}[:：]\s*/, '').trim())
-        .filter(s => s.length > 4 && !/^\d{1,2}:\d{2}/.test(s) && !this.isSelfSpeaker(s));
-
       // 1. お名前抽出（勝賀野様自身の自己紹介は厳格に除外、事前予定が姓のみの場合も文字起こしのフルネームへ自動昇格）
       const isSurnameOnly = isKnownParticipant && !realName.includes(' ') && /^[一-龯]{1,3}$/.test(realName);
       if (!isKnownParticipant || realName.includes('の') || isSurnameOnly) {
@@ -8075,26 +8094,35 @@ class DataStore {
         synthesizedPromises.push(`京都・祇園のバー等で情報交換・懇親の機会を設ける`);
       }
 
-      // 話し言葉・口語断片・全国方言（関西・九州/博多・広島/中国・四国・名古屋/東海・北陸・東北/北海道・沖縄）の厳格判定
+      // 話し言葉・口語断片・会話形式・全国方言の厳格判定（1文字でも話し言葉・会話形式が混ざる文は100%遮断）
       const isColloquialFragment = (txt: string): boolean => {
-        return /[？?]|じゃないですか|んすか|っすか|っすね|っすよ|やめてください|言われた|ちゃうん|やったら|ま多分|パスパスタ|おもろい|ウザイ|しゃーない|やんけ|ほんま|すげえ|めっちゃ|むっちゃ|あかん|ちゃう|やろ|ねん|やし|やな|やね|やから|やけど|しはる|してはる|くれはる|もろて|もろた|なんぼ|せやから|せやねん|やけん|だけん|じゃけん|じゃけえ|じゃろ|ばい|たい|っちゃ|とよ|なんよ|ばってん|しよる|しとる|やっとる|だがや|だもんで|やもんで|してみえる|じゃんね|だべ|っしょ|だちゃ|やちゃ|ながや|まっし|だすけ|わけさ|思ってた|言い続けた|ていう|っていう|という人|嬉えい|嬉しい|今から動きます|金の卵|大好き|サッカーボール|僕|俺|私|自分|ちょっと|なんか|えーっと|あのー|あの|まあ|やっぱり|やっぱ|はいはい|そうそう|いただけたら|思うんですけど|なんですけど|なんですけれども|食う|食いに|あんま|ちょこちょ|若い若い|^だって|^いや|^え、|^あ、|^さんで/.test(
+        return /[？?]|じゃないですか|じゃない|んです|んすか|んすよ|っす|ですかね|ですよね|ますよね|ますね|ですね|ますよ|ですよ|でしたよ|ましたよ|やってる|してるん|なってる|言ってる|喋っ|話してる|させてください|おつなぎできたら|おつなぎします|おつなぎさせて|かなと思|って感じ|って形|やめてください|言われた|ちゃうん|やったら|ま多分|パスパスタ|おもろい|ウザイ|しゃーない|やんけ|ほんま|すげえ|めっちゃ|むっちゃ|あかん|ちゃう|やろ|ねん|やし|やな|やね|やから|やけど|しはる|してはる|くれはる|もろて|もろた|なんぼ|せやから|せやねん|やけん|だけん|じゃけん|じゃけえ|じゃろ|ばい|たい|っちゃ|とよ|なんよ|ばってん|しよる|しとる|やっとる|だがや|だもんで|やもんで|してみえる|じゃんね|だべ|っしょ|だちゃ|やちゃ|ながや|まっし|だすけ|わけさ|思ってた|言い続けた|ていう|っていう|という人|嬉えい|嬉しい|今から動きます|金の卵|大好き|サッカーボール|僕|俺|私|自分|ちょっと|なんか|えーっと|あのー|あの|まあ|やっぱり|やっぱ|はいはい|そうそう|いただけたら|思うんですけど|なんですけど|なんですけれども|食う|食いに|あんま|ちょこちょ|若い若い|なので、|だから、|でも、|けど、|ましたけど|ですけど|だったかな|でしたっけ|とった|やるん|なるん|あるん|いるん|ないん|でしょ|じゃん|だよ|だね|だし|^だって|^いや|^え、|^あ、|^さんで|^[一-龯ぁ-んァ-ヶA-Za-z0-9\s]{1,12}[:：]\s/.test(
           txt
         );
       };
 
-      if (synthesizedPromises.length === 0) {
-        const strictPromiseKeywords = /(?:紹介させて|紹介してもいい|おつなぎ|お繋ぎ|連絡取り合って|LINEで|ラインで|ランチ|飲みに行|お送り|送ります|送付|見積|日程調整)/;
-        const fallbackProms = sentenceList
+      const willRefineWithAI =
+        this.isBrowserSyncEnabled() &&
+        isRealInput &&
+        rawInput.length > 80 &&
+        !rawInput.startsWith('[Zoomクラウド録画URL連携');
+
+      // ブラウザ実行時は直後のGemini 3.5 Flash要約に完全委譲し、生会話文の一時保存すら一切行わない。
+      // オフライン・単体テスト時のみ、話し言葉・口語を完全に排除した明確な成果物アクション文（カタログ・企画書・見積送付等）のみ抽出する。
+      if (!willRefineWithAI && synthesizedPromises.length === 0) {
+        const strictDeliverableLines = rawInput
+          .split(/[\n。！!]/)
+          .map(s => s.replace(/^[^\s:：]{1,20}[:：]\s*/, '').trim())
           .filter(
             l =>
-              strictPromiseKeywords.test(l) &&
-              !isColloquialFragment(l) &&
-              !/日程ちょっと調整いただいてありがとう|ご紹介いただいてて|ご紹介していただきましたよね|どこに相談しても|ご紹介いただきたい/.test(l)
+              /(?:お送り|送付|共有|見積|カタログ|企画書|事例集|資料)/.test(l) &&
+              !isColloquialFragment(l.replace(/(?:しますね|送りますね|共有しますね)$/, 'する')) &&
+              !/日程ちょっと調整|ご紹介いただいて|どこに相談しても|ご紹介いただきたい/.test(l)
           )
           .map(l => rewriteSpokenToBusiness(l))
           .filter(l => l.length >= 10 && l.length <= 90 && !isColloquialFragment(l));
-        if (fallbackProms.length > 0) {
-          synthesizedPromises.push(...fallbackProms.slice(-2));
+        if (strictDeliverableLines.length > 0) {
+          synthesizedPromises.push(...strictDeliverableLines.slice(-2));
         }
       }
 
@@ -8102,53 +8130,60 @@ class DataStore {
         ? synthesizedPromises.slice(0, 3).join(' / ')
         : `${realName}様とLINEで連絡を取り合い、相互の顧客紹介・協業連携を進める`;
 
-      // 5. 話題・ビジネス文脈の構造化要約（お相手の事業内容・実績・紹介ターゲットを抽出し、端的なビジネス要約文を合成）
-      const partnerSentences = fullJoinedPartner
-        .split(/[。！!]/)
-        .map(s => rewriteSpokenToBusiness(s))
-        .filter(s =>
-          s.length >= 15 &&
-          s.length <= 120 &&
-          !isColloquialFragment(s) &&
-          !/^(?:すみません|すいません|よろしくお願いします|ありがとうございます|お世話になります|見えてますでしょうか|共有させていただきます|過去の職業|私について)/.test(s) &&
-          !/チャプターっていうのは|ご紹介していただきましたよね|ちょっと待ってください|文字起こしはいかが|カテゴリー?[はが]|過去に三ヶ月/.test(s)
-        );
-
-      const serviceSentences = partnerSentences.filter(s =>
-        /(?:赤外線調査|漏水調査|防水工事|外壁|マンション|買取|再販|不動産|撤去|遺品整理|リサイクル|国家資格|ドローン|判断支援|人材育成|販売代理店|コンサル|司法書士|調査士|看板|デザイン|施工|ワークショップ|キャリア支援|求人|採用|原稿|添削)/.test(s)
-      );
-      const achievementSentences = partnerSentences.filter(s =>
-        /(?:\d+棟|\d+頭|\d+件|\d+社|全国で|実績としましては|病院|大学|小中学校)/.test(s) && !serviceSentences.slice(0, 2).includes(s)
-      );
-      const targetSentences = partnerSentences
-        .map(s => s.replace(/^[で、\s]*こんな方をご紹介してください[、。\s]*/, '').trim())
-        .filter(s =>
-          s.length >= 12 &&
-          !isColloquialFragment(s) &&
-          (/(?:ご紹介してください|紹介してください|お声がけください|繋がりたい人|オーナー|管理会社|工務店|経営者|お困りの方)/.test(s)) &&
-          !serviceSentences.slice(0, 2).includes(s)
-        );
-
-      const topicParts: string[] = [];
-      if (serviceSentences.length > 0) {
-        topicParts.push(serviceSentences.slice(0, 2).join('、'));
-      }
-      if (achievementSentences.length > 0) {
-        topicParts.push(achievementSentences[0].replace(/500頭/, '500棟'));
-      }
-      if (targetSentences.length > 0) {
-        topicParts.push(`紹介対象：${targetSentences[0]}`);
-      }
-
-      if (topicParts.length > 0) {
-        topic = `${companyName ? `${companyName}${title ? `（${title}）` : ''}にて、` : ''}${topicParts.join('。')}`;
+      // 5. 話題・ビジネス文脈の構造化要約（ブラウザ実行時は直後のGemini 3.5 Flash要約に完全委譲し、生会話文の一時保存すら一切行わない）
+      if (willRefineWithAI) {
+        topic = `${companyName ? `${companyName}${title ? `（${title}）` : ''}の` : ''}${realName}様との1to1面談（${bniChapter ? `${bniChapter}・` : ''}${bniCategory ? `${bniCategory}・` : ''}事業強みおよび相互紹介・協業連携の協議）`;
+        serviceDescription = companyName
+          ? `${companyName}（${bniCategory || '専門事業・協業連携'}）`
+          : (bniCategory || `${realName}様の専門事業・サービス`).slice(0, 50);
       } else {
-        topic = `${companyName ? `${companyName}の` : ''}${realName}様との1to1面談（${bniCategory ? `${bniCategory}事業の強み・` : '事業強み・'}ターゲット顧客の共有と相互紹介の合意）`;
-      }
+        const partnerSentences = fullJoinedPartner
+          .split(/[。！!]/)
+          .map(s => rewriteSpokenToBusiness(s))
+          .filter(s =>
+            s.length >= 15 &&
+            s.length <= 120 &&
+            !isColloquialFragment(s) &&
+            !/^(?:すみません|すいません|よろしくお願いします|ありがとうございます|お世話になります|見えてますでしょうか|共有させていただきます|過去の職業|私について)/.test(s) &&
+            !/チャプターっていうのは|ご紹介していただきましたよね|ちょっと待ってください|文字起こしはいかが|カテゴリー?[はが]|過去に三ヶ月/.test(s)
+          );
 
-      serviceDescription = companyName
-        ? `${companyName}（${(serviceSentences[0] || bniCategory || '専門事業・協業連携').slice(0, 45)}）`
-        : (serviceSentences[0] || bniCategory || `${realName}様の専門事業・サービス`).slice(0, 50);
+        const serviceSentences = partnerSentences.filter(s =>
+          /(?:赤外線調査|漏水調査|防水工事|外壁|マンション|買取|再販|不動産|撤去|遺品整理|リサイクル|国家資格|ドローン|判断支援|人材育成|販売代理店|コンサル|司法書士|調査士|看板|デザイン|施工|ワークショップ|キャリア支援|求人|採用|原稿|添削)/.test(s)
+        );
+        const achievementSentences = partnerSentences.filter(s =>
+          /(?:\d+棟|\d+頭|\d+件|\d+社|全国で|実績としましては|病院|大学|小中学校)/.test(s) && !serviceSentences.slice(0, 2).includes(s)
+        );
+        const targetSentences = partnerSentences
+          .map(s => s.replace(/^[で、\s]*こんな方をご紹介してください[、。\s]*/, '').trim())
+          .filter(s =>
+            s.length >= 12 &&
+            !isColloquialFragment(s) &&
+            (/(?:ご紹介してください|紹介してください|お声がけください|繋がりたい人|オーナー|管理会社|工務店|経営者|お困りの方)/.test(s)) &&
+            !serviceSentences.slice(0, 2).includes(s)
+          );
+
+        const topicParts: string[] = [];
+        if (serviceSentences.length > 0) {
+          topicParts.push(serviceSentences.slice(0, 2).join('、'));
+        }
+        if (achievementSentences.length > 0) {
+          topicParts.push(achievementSentences[0].replace(/500頭/, '500棟'));
+        }
+        if (targetSentences.length > 0) {
+          topicParts.push(`紹介対象：${targetSentences[0]}`);
+        }
+
+        if (topicParts.length > 0) {
+          topic = `${companyName ? `${companyName}${title ? `（${title}）` : ''}にて、` : ''}${topicParts.join('。')}`;
+        } else {
+          topic = `${companyName ? `${companyName}の` : ''}${realName}様との1to1面談（${bniCategory ? `${bniCategory}事業の強み・` : '事業強み・'}ターゲット顧客の共有と相互紹介の合意）`;
+        }
+
+        serviceDescription = companyName
+          ? `${companyName}（${(serviceSentences[0] || bniCategory || '専門事業・協業連携').slice(0, 45)}）`
+          : (serviceSentences[0] || bniCategory || `${realName}様の専門事業・サービス`).slice(0, 50);
+      }
     } else {
       // テキスト未入力時の自然なフォールバック
       realName = isKnownParticipant ? existingParticipant.display_name : '面談のお相手';
@@ -8163,7 +8198,10 @@ class DataStore {
       serviceDescription = companyName ? `${companyName}の事業展開` : '今後の事業連携';
     }
 
-    // 人物カルテの特定・作成・昇格
+    // 人物カルテの特定・作成・昇格（書き言葉のみ。話し言葉や「[面談要約]」ドラフトは絶対に書き込まない）
+    const cleanPersonNote = isRealInput
+      ? `${companyName ? `${companyName} ` : ''}${realName}様。${bniChapter ? `BNI「${bniChapter}」所属。` : ''}${topic}。次回アクション：${promise}`
+      : `${new Date().toLocaleDateString('ja-JP')}の面談より作成。`;
     const { person } = this.identifyMeetingParticipant(meeting.id, {
       realName,
       companyName: companyName || undefined,
@@ -8171,9 +8209,7 @@ class DataStore {
       bniChapter: bniChapter || undefined,
       bniCategory: bniCategory || undefined,
       serviceDescription: serviceDescription || undefined,
-      notes: isRealInput
-        ? `[面談要約] ${companyName ? `${companyName} ` : ''}${realName}様。話題: ${topic} / 約束: ${promise}`
-        : `[面談記録] ${new Date().toLocaleDateString('ja-JP')}の面談より作成。`,
+      notes: cleanPersonNote,
     });
 
     // 同一会議(meeting.id)の古い自動抽出FactやプレースホルダFactを置き換え、先頭に追加（最新要約が確実に表示されるようにする）
@@ -8277,10 +8313,12 @@ class DataStore {
     // AI原価を計上 (録音文字起こし＋カルテ生成)
     this.recordAICost('audio_transcribe', 'Gemini 3.5 Flash', 1, 4.5, `面談「${meeting.title}」の録音解析とカルテ自動生成`);
 
-    this.persist();
+    // ブラウザ環境かつ長文文字起こしが入力された場合、Gemini 3.5 Flash APIによる高精度構造化要約完了後にクラウド同期する（暫定ドラフトのクラウド先行送信を防止）
+    const shouldAutoRefine =
+      this.isBrowserSyncEnabled() && isRealInput && rawInput.length > 80 && !rawInput.startsWith('[Zoomクラウド録画URL連携');
+    this.persist(shouldAutoRefine);
 
-    // ブラウザ環境かつ長文文字起こしが入力された場合、Gemini 3.5 Flash APIによる高精度構造化要約で非同期アップグレード
-    if (this.isBrowserSyncEnabled() && isRealInput && rawInput.length > 80 && !rawInput.startsWith('[Zoomクラウド録画URL連携')) {
+    if (shouldAutoRefine) {
       this.refineMeetingSummaryWithAI(meeting.id, rawInput).catch(() => {});
     }
 
@@ -8329,21 +8367,36 @@ class DataStore {
           ? (window.localStorage.getItem('GEMINI_API_KEY') || '').trim()
           : '';
         const ownerProf = this.getCurrentOwnerProfile();
-        const res = await fetch('/api/ai/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mode: 'summarize_meeting',
-            transcriptText: rawTranscript,
-            participantHint: participantHintName,
-            tenantId: tid,
-            ownerProfile: ownerProf,
-            apiKey,
-          }),
-        });
-        if (!res.ok) return false;
-        const data = await res.json();
-        if (!data.ok || !data.summary) return false;
+        let data: any = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const res = await fetch('/api/ai/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                mode: 'summarize_meeting',
+                transcriptText: rawTranscript,
+                participantHint: participantHintName,
+                tenantId: tid,
+                ownerProfile: ownerProf,
+                apiKey,
+              }),
+            });
+            if (res.ok) {
+              const json = await res.json();
+              if (json?.ok && json?.summary) {
+                data = json;
+                break;
+              }
+            }
+          } catch {
+            // retry on transient network error
+          }
+          if (attempt === 0) {
+            await new Promise(resolve => setTimeout(resolve, 1500));
+          }
+        }
+        if (!data?.ok || !data?.summary) return false;
 
         // クラウド同期の非同期割り込みで state 配列が差し替わっていても確実に最新ライブオブジェクトへ書き込む
         const meeting = this.state.meetings.find(m => m.id === meetingId && m.tenant_id === tid);

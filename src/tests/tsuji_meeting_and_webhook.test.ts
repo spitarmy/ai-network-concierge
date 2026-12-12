@@ -931,4 +931,43 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     expect(updated?.notes).toContain('大阪市本町にてオーダースーツ店舗を運営するテスト太郎様との1to1面談');
     expect(updated?.notes).not.toContain('[面談要約]');
   });
+
+  it('どんなに口語・方言・会話形式の文字起こしを貼り付けても、人物メモ・話題・約束・要約に話し言葉や会話文が一切混入しないこと', () => {
+    store.setTenantId('tenant-001');
+    const meeting = store.createMeeting({
+      title: '高橋 健太様と1to1面談',
+      participant_name: '高橋 健太',
+      meeting_type: '1to1',
+      provider: 'zoom',
+      scheduled_start_at: '2026-12-12T14:00:00+09:00',
+    });
+
+    const heavyColloquialTranscript = [
+      '高橋 健太',
+      '14:00:05',
+      'これバーもリサイクルショップも店舗、もともと不動産のトップ営業マンなって、その保険な屋さんなってるんですけど。前大学の時に前で喋っとったんすよ。',
+      '高橋 健太',
+      '14:01:10',
+      'コンサルやってる子が四年前にエーキューバンされて、撤去系で言うと、司法書士とか弁護士の先生ですかね。',
+      '高橋 健太',
+      '14:02:00',
+      'なので、この方もおつなぎできたらおつなぎします。またご紹介させてください。',
+      '4/勝賀野 太郎/残置物撤去',
+      '14:02:30',
+      'よろしくお願いします。',
+    ].join('\n');
+
+    const res = store.processMeetingRecordingAndAutoRegister(meeting.id, heavyColloquialTranscript);
+    const facts = store.getFactsForPerson(res.person.id);
+    const tr = store.getTranscriptForMeeting(meeting.id);
+    const allGeneratedText = [
+      res.person.notes || '',
+      res.summary.topic,
+      res.summary.promise,
+      tr?.summary || '',
+      ...facts.map(f => f.fact_value),
+    ].join('\n');
+
+    expect(allGeneratedText).not.toMatch(/\[面談要約\]|んですけど|んすよ|喋っとった|ですかね|やってる|おつなぎできたら|またご紹介させてください/);
+  });
 });

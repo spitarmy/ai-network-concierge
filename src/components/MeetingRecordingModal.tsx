@@ -150,7 +150,7 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
           if (result.full_transcript && result.full_transcript.length > 80) {
             await Promise.race([
               store.refineMeetingSummaryWithAI(meetingId, result.full_transcript),
-              new Promise(resolve => setTimeout(resolve, 35000)),
+              new Promise(resolve => setTimeout(resolve, 60000)),
             ]);
           }
         } catch {
@@ -190,7 +190,7 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
           setProcessStep(2);
           await Promise.race([
             store.refineMeetingSummaryWithAI(res.meeting.id, transcriptText.trim()),
-            new Promise(resolve => setTimeout(resolve, 35000)),
+            new Promise(resolve => setTimeout(resolve, 60000)),
           ]);
           setProcessStep(3);
           await store.pushStateToCloud().catch(() => {});
