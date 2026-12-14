@@ -596,7 +596,8 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     // 遠藤様テナントに切り替えた際、勝賀野様の人脈・会議が1件も混入しないこと
     store.setTenantId('tenant-endo');
     expect(store.getTenantId()).toBe('tenant-endo');
-    expect(store.getCurrentOwnerProfile().owner_name).toBe('遠藤');
+    expect(store.getCurrentOwnerProfile().owner_name).toBe('遠藤 大輔');
+    expect(store.getCurrentOwnerProfile().company_name).toBe('Enter Japan');
     expect(store.getPersons().length).toBe(0);
     expect(store.getMeetings().length).toBe(0);
 
@@ -969,5 +970,36 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     ].join('\n');
 
     expect(allGeneratedText).not.toMatch(/\[面談要約\]|んですけど|んすよ|喋っとった|ですかね|やってる|おつなぎできたら|またご紹介させてください/);
+  });
+
+  it('会話中の「合同会社レベルの話をしよう」を会社名へ誤抽出せず、Zoom話者ラベル「遠藤 大輔/Enter Japan」からEnter Japan（代表）を正確に抽出すること', () => {
+    expect(store.sanitizeCompanyName('合同会社レベル')).toBe('');
+    expect(store.sanitizeCompanyName('株式会社設立')).toBe('');
+    expect(store.extractPartnerOwnCompany('今日は合同会社レベルの話をしようと思います。役員体制も含めて検討しましょう。', '遠藤 大輔')).toBe('');
+
+    store.setTenantId('tenant-001');
+    const meeting = store.createMeeting({
+      title: '遠藤 大輔様と1to1面談',
+      participant_name: '遠藤 大輔',
+      meeting_type: '1to1',
+      provider: 'zoom',
+      scheduled_start_at: '2026-12-14T21:00:00+09:00',
+    });
+
+    const transcript = [
+      '遠藤 大輔/Enter Japan',
+      '21:00:05',
+      'お疲れ様です。今日は合同会社レベルの話をしようと思います。外部役員の参画も検討しましょう。',
+      '勝賀野',
+      '21:00:20',
+      'よろしくお願いします。',
+    ].join('\n');
+
+    const res = store.processMeetingRecordingAndAutoRegister(meeting.id, transcript);
+    expect(res.summary.companyName).toBe('Enter Japan');
+    expect(res.summary.title).toBe('代表');
+    const orgs = store.getOrgMembershipsForPerson(res.person.id);
+    expect(orgs.some(o => o.organization_name === 'Enter Japan' && o.title === '代表')).toBe(true);
+    expect(orgs.some(o => /合同会社レベル/.test(o.organization_name))).toBe(false);
   });
 });

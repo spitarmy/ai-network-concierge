@@ -748,9 +748,9 @@ class DataStore {
         is_budget_throttled: false,
         created_at: '2026-11-20T14:30:00.000Z',
         owner_profile: {
-          owner_name: '遠藤',
-          owner_phonetic: 'えんどう',
-          company_name: '',
+          owner_name: '遠藤 大輔',
+          owner_phonetic: 'えんどう だいすけ',
+          company_name: 'Enter Japan',
           title: '代表',
           bni_region_name: '',
           bni_chapter_name: '',
@@ -759,6 +759,14 @@ class DataStore {
           is_onboarded: false,
         },
       });
+    } else {
+      const endoTenant = this.state.tenants.find(t => t.id === 'tenant-endo');
+      if (endoTenant && endoTenant.owner_profile && !endoTenant.owner_profile.company_name) {
+        endoTenant.owner_profile.owner_name = '遠藤 大輔';
+        endoTenant.owner_profile.owner_phonetic = 'えんどう だいすけ';
+        endoTenant.owner_profile.company_name = 'Enter Japan';
+        endoTenant.owner_profile.title = endoTenant.owner_profile.title || '代表';
+      }
     }
   }
 
@@ -4902,6 +4910,48 @@ class DataStore {
         this.state.meetings = (this.state.meetings || []).filter(m => m.id !== 'm-zoom-weSJBv05TKOHFCOunWg0JQ');
         changed = true;
       }
+
+      // 2026/12/14 遠藤 大輔様（Enter Japan 代表）の誤抽出「合同会社レベル（役員）」を完全除去し、「Enter Japan（代表）」へ正規化
+      const endoPerson = (this.state.persons || []).find(
+        p =>
+          p.tenant_id === 'tenant-001' &&
+          p.status !== 'deleted' &&
+          (p.id === 'p-1797209545447-tdxlk' || /遠藤\s*大輔/.test(p.display_name || ''))
+      );
+      if (endoPerson) {
+        this.deletedIds.add('om-1797256140345');
+        this.deletedIds.add('org-1797256140345');
+        const beforeOrgsLen = (this.state.organizationMemberships || []).length;
+        this.state.organizationMemberships = (this.state.organizationMemberships || []).filter(
+          om =>
+            !(
+              om.person_id === endoPerson.id &&
+              (om.id === 'om-1797256140345' || /合同会社レベル|株式会社レベル/.test(om.organization_name || ''))
+            )
+        );
+        if ((this.state.organizationMemberships || []).length !== beforeOrgsLen) {
+          changed = true;
+        }
+        const existingEnterJapan = (this.state.organizationMemberships || []).find(
+          om => om.person_id === endoPerson.id && /Enter\s*Japan/i.test(om.organization_name || '')
+        );
+        if (!existingEnterJapan) {
+          this.state.organizationMemberships.unshift({
+            id: 'om-endo-enter-japan',
+            tenant_id: 'tenant-001',
+            person_id: endoPerson.id,
+            organization_id: 'org-endo-enter-japan',
+            organization_name: 'Enter Japan',
+            title: '代表',
+            is_current: true,
+          });
+          changed = true;
+        } else if (existingEnterJapan.organization_name !== 'Enter Japan' || existingEnterJapan.title !== '代表') {
+          existingEnterJapan.organization_name = 'Enter Japan';
+          existingEnterJapan.title = '代表';
+          changed = true;
+        }
+      }
     }
 
     // 1.8 全テナント共通ガード：万が一「全然大丈夫」等の非人名フレーズが人物名や会議名に残っていた場合は即座に文字起こし話者または要約内の実名へ自動修復
@@ -5257,8 +5307,9 @@ class DataStore {
       this.state.organizationMemberships = this.state.organizationMemberships.filter(om => {
         const key = `${om.person_id}::${om.organization_name || ''}`;
         if (
-          /っていう|という|って会社/.test(om.organization_name || '') ||
+          /っていう|という|って会社|^(?:株式会社|合同会社|有限会社|一般社団法人|NPO法人)(?:レベル|規模|設立|化|形態|制度|枠|案|話|予定|検討|前提|扱い|ベース|単位|方式|型)$/.test(om.organization_name || '') ||
           om.id === 'om-1794805667075' ||
+          om.id === 'om-1797256140345' ||
           seenOrgKey.has(key)
         ) {
           this.deletedIds.add(om.id);
@@ -6184,7 +6235,7 @@ class DataStore {
     if (!obj) return false;
     const txt = `${obj.display_name || ''} ${obj.title || ''} ${obj.organization_name || ''} ${obj.chapter_name || ''} ${obj.category || ''} ${obj.notes || ''} ${obj.summary || ''} ${obj.service_title || ''} ${obj.fact_value || ''}`;
     return (
-      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
+      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
       /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
       /[ãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\uFFFD\x80-\x9F]/.test(txt)
     );
@@ -7120,8 +7171,9 @@ class DataStore {
       .replace(/[のんでにをはがと、。\s]+$/, '')
       .trim();
     if (!cleaned || /^(?:株式会社|合同会社|有限会社|一般社団法人|NPO法人)$/.test(cleaned)) return '';
-    // 「株式会社が入るから」「株式会社にする」のような助詞・動詞が続く会話文を会社名として誤抽出することを完全遮断
+    // 「株式会社が入るから」「合同会社レベル」「株式会社設立」のような助詞・動詞・概念語を会社名として誤抽出することを完全遮断
     if (/^(?:株式会社|合同会社|有限会社|一般社団法人|NPO法人)[がはをにでともやへからよりまでだけばかりほどくらいぐらい]/.test(cleaned)) return '';
+    if (/^(?:株式会社|合同会社|有限会社|一般社団法人|NPO法人)(?:レベル|規模|設立|化|形態|制度|枠|案|話|予定|検討|前提|扱い|ベース|単位|方式|型|立ち上げ|立ちあげ|作り|作る|設立予定|設立案|モデル|体制|運営|形式|組織|法人)$/.test(cleaned)) return '';
     if (/(?:入る|する|なる|ある|いる|できる|つくる|作る|持つ|行く|来る)/.test(cleaned)) return '';
     if (/っていう|という|ゼノベイト|ZENNOBATE/i.test(cleaned)) return '';
     return cleaned;
@@ -7923,12 +7975,13 @@ class DataStore {
         }
         const nextLine = rawLinesAll[lineIdx + 1] || '';
         const isNextLineTimestamp = /^\d{1,2}:\d{2}(:\d{2})?(\.\d+)?(\s*-->.*)?$/.test(nextLine);
+        const speakerHeadPart = line.split(/[/／]/)[0]?.trim() || '';
         if (
           isNextLineTimestamp &&
-          line.length <= 22 &&
+          line.length <= 36 &&
           !/[。、！？!?ですますでした]$/.test(line) &&
-          (this.isSelfSpeaker(line) || !this.isNonPersonPhrase(line)) &&
-          (line.includes('/') || /^[一-龯ぁ-んァ-ヶーA-Za-z\s]{2,12}$/.test(line))
+          (this.isSelfSpeaker(line) || !this.isNonPersonPhrase(speakerHeadPart)) &&
+          (line.includes('/') || line.includes('／') || /^[一-龯ぁ-んァ-ヶーA-Za-z\s]{2,12}$/.test(line))
         ) {
           currentSpeaker = line;
           continue;
@@ -7985,10 +8038,30 @@ class DataStore {
         }
       }
 
-      // 2. 会社名・役職の抽出（勝賀野様の株式会社ゼノベイトおよび会話中に登場した第三者の紹介先企業「株式会社みやびっていう」等を除外し、本人の所属会社・屋号のみを検出）
-      const extractedOwnCompany = this.extractPartnerOwnCompany(partnerTextJoined, realName);
+      // 2. 会社名・役職の抽出（Zoom話者ラベル「氏名/会社名」形式を最優先し、会話中に登場した第三者企業や「合同会社レベル」等を厳格に除外）
+      let speakerLabelCompany = '';
+      for (const u of utterancesList) {
+        if (!u.speaker || this.isSelfSpeaker(u.speaker)) continue;
+        const slashParts = u.speaker.split(/[/／]/).map(s => s.trim()).filter(Boolean);
+        if (slashParts.length >= 2) {
+          const candidateComp = slashParts.slice(1).join(' / ').trim();
+          if (
+            candidateComp.length >= 2 &&
+            candidateComp.length <= 32 &&
+            !/^\d+$/.test(candidateComp) &&
+            !/チャプター|リージョン|残置物撤去|iPhone|iPad|Android/i.test(candidateComp) &&
+            !this.isNonPersonPhrase(candidateComp)
+          ) {
+            speakerLabelCompany = this.sanitizeCompanyName(candidateComp) || candidateComp;
+            break;
+          }
+        }
+      }
+      const extractedOwnCompany = speakerLabelCompany || this.extractPartnerOwnCompany(partnerTextJoined, realName);
       const existingOrgs = existingParticipant
-        ? this.getOrgMembershipsForPerson(existingParticipant.id).filter(o => !/ゼノベイト|ZENNOBATE|っていう|という/i.test(o.organization_name))
+        ? this.getOrgMembershipsForPerson(existingParticipant.id).filter(
+            o => !/ゼノベイト|ZENNOBATE|っていう|という|合同会社レベル|株式会社レベル/i.test(o.organization_name)
+          )
         : [];
 
       if (extractedOwnCompany) {
@@ -7999,7 +8072,9 @@ class DataStore {
         companyName = '一般社団法人stone';
       }
 
-      const titleMatch = partnerTextJoined.match(/(代表取締役|代表理事|理事|代表|幹部|専務取締役|常務取締役|支店長|院長|所長|役員)/);
+      const titleMatch = speakerLabelCompany
+        ? null
+        : partnerTextJoined.match(/(代表取締役|代表理事|理事|代表|幹部|専務取締役|常務取締役|支店長|院長|所長|役員)/);
       if (titleMatch) {
         title = titleMatch[0];
       } else if (companyName) {
@@ -8420,12 +8495,13 @@ class DataStore {
         }
         if (s.phoneticName) person.phonetic_name = s.phoneticName;
         const ownerCompKey = (ownerProf.company_name || 'ゼノベイト').slice(0, 4);
-        if (s.companyName && !/ゼノベイト|ZENNOBATE/i.test(s.companyName) && (!ownerCompKey || !s.companyName.includes(ownerCompKey))) {
+        const sanitizedAiCompany = s.companyName ? this.sanitizeCompanyName(s.companyName) : '';
+        if (sanitizedAiCompany && !/ゼノベイト|ZENNOBATE/i.test(sanitizedAiCompany) && (!ownerCompKey || !sanitizedAiCompany.includes(ownerCompKey))) {
           for (const oldOm of this.state.organizationMemberships) {
             if (oldOm.person_id === person.id) this.deletedIds.add(oldOm.id);
           }
           this.state.organizationMemberships = this.state.organizationMemberships.filter(m => m.person_id !== person.id);
-          this.addOrganizationMembership(person.id, s.companyName, s.title || '代表');
+          this.addOrganizationMembership(person.id, sanitizedAiCompany, s.title || '代表');
         }
         if (s.bniChapter) {
           this.setPersonBNIMembership(person.id, s.bniChapter, s.bniCategory, s.bniRegion);

@@ -24,6 +24,8 @@ const SAMPLE_IDS = new Set([
   'bnim-1796871299987-y2od', 'chap-custom-1796871299987',
   // 2026/12/08 参加者0名・2分間の空Zoomテスト会議を除去
   'm-zoom-weSJBv05TKOHFCOunWg0JQ',
+  // 2026/12/14 遠藤大輔様の会話表現「合同会社レベル」から誤抽出された所属会社IDを永久遮断
+  'om-1797256140345', 'org-1797256140345',
 ]);
 
 declare global {
@@ -228,7 +230,7 @@ function isMojibakeString(s?: string): boolean {
 function isColloquialOrPlaceholder(item: any): boolean {
   const txt = `${item?.display_name || ''} ${item?.title || ''} ${item?.organization_name || ''} ${item?.chapter_name || ''} ${item?.category || ''} ${item?.notes || ''} ${item?.summary || ''} ${item?.service_title || ''} ${item?.fact_value || ''}`;
   return (
-    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
+    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
     /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
     isMojibakeString(txt)
   );
@@ -365,9 +367,9 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
       is_budget_throttled: false,
       created_at: '2026-11-20T14:30:00.000Z',
       owner_profile: {
-        owner_name: '遠藤',
-        owner_phonetic: 'えんどう',
-        company_name: '',
+        owner_name: '遠藤 大輔',
+        owner_phonetic: 'えんどう だいすけ',
+        company_name: 'Enter Japan',
         title: '代表',
         bni_region_name: '',
         bni_chapter_name: '',
@@ -376,6 +378,14 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
         is_onboarded: false,
       },
     });
+  } else {
+    const endoTenant = state.tenants.find((t: any) => t?.id === 'tenant-endo');
+    if (endoTenant?.owner_profile && !endoTenant.owner_profile.company_name) {
+      endoTenant.owner_profile.owner_name = '遠藤 大輔';
+      endoTenant.owner_profile.owner_phonetic = 'えんどう だいすけ';
+      endoTenant.owner_profile.company_name = 'Enter Japan';
+      endoTenant.owner_profile.title = endoTenant.owner_profile.title || '代表';
+    }
   }
 
   // カスタムカテゴリーおよび人物タグの文字化け完全除去
@@ -1166,6 +1176,54 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
         (m: any) => !(m?.id === 'm-zoom-weSJBv05TKOHFCOunWg0JQ' && (!Array.isArray(m?.participant_ids) || m.participant_ids.length === 0))
       );
     }
+
+    // 2026/12/14 遠藤 大輔 様（Enter Japan 代表）の誤抽出「合同会社レベル（役員）」をサーバー側でも完全除去し、「Enter Japan（代表）」へ正規化
+    const endoPerson = state.persons.find(
+      (p: any) =>
+        p?.tenant_id === 'tenant-001' &&
+        p?.status !== 'deleted' &&
+        (p?.id === 'p-1797209545447-tdxlk' || /遠藤\s*大輔/.test(p?.display_name || ''))
+    );
+    if (endoPerson) {
+      endoPerson.display_name = '遠藤 大輔';
+      endoPerson.phonetic_name = 'エンドウ ダイスケ';
+      endoPerson.is_name_verified = true;
+      if (!Array.isArray(state.organizationMemberships)) state.organizationMemberships = [];
+      state.organizationMemberships = state.organizationMemberships.filter(
+        (om: any) =>
+          !(
+            om?.person_id === endoPerson.id &&
+            (om?.id === 'om-1797256140345' || /合同会社レベル|株式会社レベル/.test(om?.organization_name || ''))
+          )
+      );
+      const existingEnterJapan = state.organizationMemberships.find(
+        (om: any) => om?.person_id === endoPerson.id && /Enter\s*Japan/i.test(om?.organization_name || '')
+      );
+      if (!existingEnterJapan) {
+        state.organizationMemberships.unshift({
+          id: 'om-endo-enter-japan',
+          tenant_id: 'tenant-001',
+          person_id: endoPerson.id,
+          organization_id: 'org-endo-enter-japan',
+          organization_name: 'Enter Japan',
+          title: '代表',
+          is_current: true,
+        });
+      } else {
+        existingEnterJapan.organization_name = 'Enter Japan';
+        existingEnterJapan.title = '代表';
+      }
+    }
+  }
+
+  // 全テナント共通：「合同会社レベル」「株式会社設立」等の非会社名フレーズをサーバー側でも排除
+  if (Array.isArray(state.organizationMemberships)) {
+    state.organizationMemberships = state.organizationMemberships.filter(
+      (om: any) =>
+        !/^(?:株式会社|合同会社|有限会社|一般社団法人|NPO法人)(?:レベル|規模|設立|化|形態|制度|枠|案|話|予定|検討|前提|扱い|ベース|単位|方式|型)$/.test(
+          om?.organization_name || ''
+        )
+    );
   }
 
   // 全テナント共通：会話文から誤生成された架空チャプター名（「違うチャプター」「同じチャプター」等）をサーバー側でも排除

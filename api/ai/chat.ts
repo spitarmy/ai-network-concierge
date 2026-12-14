@@ -108,7 +108,7 @@ export default async function handler(req: any, res: any) {
 {
   "realName": "お相手の氏名（姓 名の間に半角スペース）",
   "phoneticName": "フリガナ（分かる場合のみカタカナ、不明なら空文字）",
-  "companyName": "お相手の会社名・屋号・法人名（複数あれば併記、不明なら空文字）",
+  "companyName": "お相手の会社名・屋号・法人名（Zoom話者ラベルが『氏名/会社名』形式なら後ろの会社名を優先。複数あれば併記、不明なら空文字。『合同会社レベル』『株式会社設立』等の一般表現は絶対に会社名にしない）",
   "title": "役職（代表取締役、代表理事、代表など）",
   "bniRegion": "BNIリージョン名（例：京都シティセントラルリージョン）",
   "bniChapter": "BNIチャプター名（例：Magicalチャプター）",
