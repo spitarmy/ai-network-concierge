@@ -26,6 +26,8 @@ const SAMPLE_IDS = new Set([
   'm-zoom-weSJBv05TKOHFCOunWg0JQ',
   // 2026/12/14 遠藤大輔様の会話表現「合同会社レベル」から誤抽出された所属会社IDを永久遮断
   'om-1797256140345', 'org-1797256140345',
+  // 2026/12/17 岡本亜実様の誤推測「京都・T4NETチャプター」IDを永久遮断
+  'bnim-1797476601828-omhi', 'chap-custom-1797476623960',
 ]);
 
 declare global {
@@ -230,7 +232,7 @@ function isMojibakeString(s?: string): boolean {
 function isColloquialOrPlaceholder(item: any): boolean {
   const txt = `${item?.display_name || ''} ${item?.title || ''} ${item?.organization_name || ''} ${item?.chapter_name || ''} ${item?.category || ''} ${item?.notes || ''} ${item?.summary || ''} ${item?.service_title || ''} ${item?.fact_value || ''}`;
   return (
-    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
+    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|T4NETチャプター|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
     /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
     isMojibakeString(txt)
   );
@@ -1212,6 +1214,98 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
       } else {
         existingEnterJapan.organization_name = 'Enter Japan';
         existingEnterJapan.title = '代表';
+      }
+    }
+
+    // 2026/12/17 岡本 亜実 様（合同会社EIGHT4 取締役・名古屋拠点 / 公式 Tifonet（ティフォーネット）チャプター）および同チャプター小川原 陽子様をサーバー側でも正規化
+    const okamotoPerson = state.persons.find(
+      (p: any) =>
+        p?.tenant_id === 'tenant-001' &&
+        p?.status !== 'deleted' &&
+        (p?.id === 'p-1797476601789-qzwrw' || /岡本\s*亜実/.test(p?.display_name || ''))
+    );
+    if (okamotoPerson) {
+      okamotoPerson.office_address = okamotoPerson.office_address || '愛知県名古屋市（合同会社EIGHT4）';
+      okamotoPerson.service_areas = Array.from(new Set(['愛知県', '名古屋市', '東京都', '全国対応', ...(okamotoPerson.service_areas || [])]));
+      okamotoPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(okamotoPerson.category_tags || [])]));
+      if (!Array.isArray(state.bniMemberships)) state.bniMemberships = [];
+      state.bniMemberships = state.bniMemberships.filter(
+        (bm: any) =>
+          !(
+            bm?.person_id === okamotoPerson.id &&
+            (bm?.id === 'bnim-1797476601828-omhi' ||
+              bm?.chapter_id === 'chap-custom-1797476623960' ||
+              /T4NET/i.test(bm?.chapter_name || ''))
+          )
+      );
+      if (!state.bniMemberships.some((bm: any) => bm?.person_id === okamotoPerson.id && bm?.chapter_id === 'chap-bni-194')) {
+        state.bniMemberships.unshift({
+          id: 'bnim-okamoto-tifonet',
+          tenant_id: 'tenant-001',
+          person_id: okamotoPerson.id,
+          chapter_id: 'chap-bni-194',
+          chapter_name: 'Tifonetチャプター',
+          region_name: '東京N.E.リージョン (Tokyo NE)',
+          category: '補助金・助成金申請支援（リスキリング助成金）',
+          status: 'active',
+          joined_on: '2026-12-17',
+        });
+      }
+      if (Array.isArray(state.bniChapters)) {
+        state.bniChapters = state.bniChapters.filter(
+          (c: any) => c?.id !== 'chap-custom-1797476623960' && !/T4NET/i.test(c?.chapter_name || '')
+        );
+      }
+      if (Array.isArray(state.meetings)) {
+        for (const m of state.meetings) {
+          if (
+            (m?.id === 'm-1797476601800-46aab' || (m?.participant_ids || []).includes(okamotoPerson.id)) &&
+            m?.title === '岡本 亜実様と1to1面談'
+          ) {
+            m.title = '岡本 亜実様と1to1面談（Tifonetチャプター / 合同会社EIGHT4・リスキリング助成金支援）';
+          }
+        }
+      }
+      const ogawaraPerson = state.persons.find(
+        (p: any) =>
+          p?.tenant_id === 'tenant-001' &&
+          p?.status !== 'deleted' &&
+          (p?.id === 'p-1797228024871-833ay' || /小川原\s*陽子/.test(p?.display_name || ''))
+      );
+      if (ogawaraPerson) {
+        if (!state.bniMemberships.some((bm: any) => bm?.person_id === ogawaraPerson.id && bm?.status === 'active')) {
+          state.bniMemberships.unshift({
+            id: 'bnim-ogawara-tifonet',
+            tenant_id: 'tenant-001',
+            person_id: ogawaraPerson.id,
+            chapter_id: 'chap-bni-194',
+            chapter_name: 'Tifonetチャプター',
+            region_name: '東京N.E.リージョン (Tokyo NE)',
+            category: 'ナラティブ取材記事・クラウドファンディング・補助金支援',
+            status: 'active',
+            joined_on: '2026-12-14',
+          });
+        }
+        if (!Array.isArray(state.relationships)) state.relationships = [];
+        if (
+          !state.relationships.some(
+            (r: any) =>
+              (r?.from_person_id === okamotoPerson.id && r?.to_person_id === ogawaraPerson.id) ||
+              (r?.from_person_id === ogawaraPerson.id && r?.to_person_id === okamotoPerson.id)
+          )
+        ) {
+          state.relationships.push({
+            id: 'rel-okamoto-ogawara-tifonet',
+            tenant_id: 'tenant-001',
+            from_person_id: okamotoPerson.id,
+            to_person_id: ogawaraPerson.id,
+            relationship_type: '協業・同チャプター連携（Tifonetチャプター・合同会社EIGHT4）',
+            is_ai_inferred: false,
+            confidence: 0.99,
+            evidence_text: '2026/12/17 岡本亜実様との1to1面談にて、小川原陽子様と同一のTifonetチャプター所属かつ合同会社EIGHT4バックオフィス連携関係であることを確認。',
+            source_meeting_id: 'm-1797476601800-46aab',
+          });
+        }
       }
     }
   }

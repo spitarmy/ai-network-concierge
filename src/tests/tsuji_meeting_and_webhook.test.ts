@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { store } from '../services/store';
+import {
+  resolveOfficialBNIChapter,
+  detectOfficialBNIChapterHintsFromText,
+} from '../services/bniChapterResolver';
 import crypto from 'crypto';
 
 describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動連携テスト', () => {
@@ -1001,5 +1005,39 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     const orgs = store.getOrgMembershipsForPerson(res.person.id);
     expect(orgs.some(o => o.organization_name === 'Enter Japan' && o.title === '代表')).toBe(true);
     expect(orgs.some(o => /合同会社レベル/.test(o.organization_name))).toBe(false);
+  });
+
+  it('カタカナ表記や音声誤変換（「ティフォーネット」「T4NET」「サンダーボルト」「トゥモローランド」等）が全国401公式BNIチャプターへ音韻照合され、未一致時も京都リージョンへ誤フォールバックしないこと', () => {
+    const r1 = resolveOfficialBNIChapter('ティフォーネットチャプター');
+    expect(r1.chapter?.id).toBe('chap-bni-194');
+    expect(r1.chapter?.chapter_name).toBe('Tifonetチャプター');
+    expect(r1.region?.region_name).toBe('東京N.E.リージョン (Tokyo NE)');
+
+    const r2 = resolveOfficialBNIChapter('T4NETチャプター');
+    expect(r2.chapter?.id).toBe('chap-bni-194');
+    expect(r2.chapter?.chapter_name).toBe('Tifonetチャプター');
+
+    const r3 = resolveOfficialBNIChapter('トゥモローランド');
+    expect(r3.chapter?.chapter_name).toBe('TOMORROWLANDチャプター');
+    expect(r3.region?.region_name).toBe('名古屋セントラルリージョン (Nagoya Central)');
+
+    const r4 = resolveOfficialBNIChapter('サンダーボルト');
+    expect(r4.chapter?.chapter_name).toBe('ThunderVoltチャプター');
+
+    // 文字起こし全文から事前ヒントが自動抽出されること
+    const hints = detectOfficialBNIChapterHintsFromText('住んでるのは名古屋なんですけど、チャプターはティフォーネットに入ってます。');
+    expect(hints.some(h => h.includes('Tifonetチャプター'))).toBe(true);
+
+    // 未登録の新設チャプターでも京都リージョンを捏造せず、地域ヒント（名古屋）または「リージョン未確認」になること
+    store.setTenantId('tenant-001');
+    const p = store.createPerson({ display_name: '検証 太郎', status: 'active' });
+    const mNagoya = store.setPersonBNIMembership(p.id, '架空テスト新設チャプター', 'コンサル', '名古屋');
+    expect(mNagoya?.region_name).toContain('名古屋');
+    expect(mNagoya?.region_name).not.toContain('京都');
+
+    const p2 = store.createPerson({ display_name: '検証 花子', status: 'active' });
+    const mUnknown = store.setPersonBNIMembership(p2.id, '架空テスト未知チャプター', 'コンサル');
+    expect(mUnknown?.region_name).toBe('リージョン未確認');
+    expect(mUnknown?.region_name).not.toContain('京都');
   });
 });

@@ -7,6 +7,11 @@ import {
   Referral, AICostEntry, AuditLog, OAuthIntegrationConfig
 } from '../types';
 import { OFFICIAL_BNI_REGIONS, OFFICIAL_BNI_CHAPTERS } from '../data/bniJapanOfficialData';
+import {
+  resolveOfficialBNIChapter,
+  detectOfficialBNIChapterHintsFromText,
+  normalizeChapterKeyword,
+} from './bniChapterResolver';
 
 const STORAGE_KEY = 'ai_network_concierge_db_v1';
 
@@ -4952,6 +4957,112 @@ class DataStore {
           changed = true;
         }
       }
+
+      // 2026/12/17 岡本 亜実様（合同会社EIGHT4 取締役・名古屋拠点 / 公式 Tifonet（ティフォーネット）チャプター）の誤抽出「京都・T4NETチャプター」を公式マスターへ修復
+      const okamotoPerson = (this.state.persons || []).find(
+        p =>
+          p.tenant_id === 'tenant-001' &&
+          p.status !== 'deleted' &&
+          (p.id === 'p-1797476601789-qzwrw' || /岡本\s*亜実/.test(p.display_name || ''))
+      );
+      if (okamotoPerson) {
+        this.deletedIds.add('bnim-1797476601828-omhi');
+        this.deletedIds.add('chap-custom-1797476623960');
+        if (!okamotoPerson.office_address || !okamotoPerson.service_areas || okamotoPerson.service_areas.length === 0) {
+          okamotoPerson.office_address = okamotoPerson.office_address || '愛知県名古屋市（合同会社EIGHT4）';
+          okamotoPerson.service_areas = Array.from(new Set(['愛知県', '名古屋市', '東京都', '全国対応', ...(okamotoPerson.service_areas || [])]));
+          okamotoPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(okamotoPerson.category_tags || [])]));
+          changed = true;
+        }
+        const beforeOkamotoBniLen = (this.state.bniMemberships || []).length;
+        this.state.bniMemberships = (this.state.bniMemberships || []).filter(
+          bm =>
+            !(
+              bm.person_id === okamotoPerson.id &&
+              (bm.id === 'bnim-1797476601828-omhi' ||
+                bm.chapter_id === 'chap-custom-1797476623960' ||
+                /T4NET/i.test(bm.chapter_name || ''))
+            )
+        );
+        if ((this.state.bniMemberships || []).length !== beforeOkamotoBniLen) {
+          changed = true;
+        }
+        const existingOkamotoTifonet = (this.state.bniMemberships || []).find(
+          bm => bm.person_id === okamotoPerson.id && bm.chapter_id === 'chap-bni-194'
+        );
+        if (!existingOkamotoTifonet) {
+          this.state.bniMemberships.unshift({
+            id: 'bnim-okamoto-tifonet',
+            tenant_id: 'tenant-001',
+            person_id: okamotoPerson.id,
+            chapter_id: 'chap-bni-194',
+            chapter_name: 'Tifonetチャプター',
+            region_name: '東京N.E.リージョン (Tokyo NE)',
+            category: '補助金・助成金申請支援（リスキリング助成金）',
+            status: 'active',
+            joined_on: '2026-12-17',
+          });
+          changed = true;
+        }
+        this.state.bniChapters = (this.state.bniChapters || []).filter(
+          c => c.id !== 'chap-custom-1797476623960' && !/T4NET/i.test(c.chapter_name || '')
+        );
+        for (const m of this.state.meetings || []) {
+          if (
+            (m.id === 'm-1797476601800-46aab' || (m.participant_ids || []).includes(okamotoPerson.id)) &&
+            m.title === '岡本 亜実様と1to1面談'
+          ) {
+            m.title = '岡本 亜実様と1to1面談（Tifonetチャプター / 合同会社EIGHT4・リスキリング助成金支援）';
+            changed = true;
+          }
+        }
+
+        // 同チャプター（Tifonetチャプター・合同会社EIGHT4バックオフィス担当）の小川原 陽子様にも公式Tifonet所属と相互連携エッジを補完
+        const ogawaraPerson = (this.state.persons || []).find(
+          p =>
+            p.tenant_id === 'tenant-001' &&
+            p.status !== 'deleted' &&
+            (p.id === 'p-1797228024871-833ay' || /小川原\s*陽子/.test(p.display_name || ''))
+        );
+        if (ogawaraPerson) {
+          const hasOgawaraBni = (this.state.bniMemberships || []).some(
+            bm => bm.person_id === ogawaraPerson.id && bm.status === 'active'
+          );
+          if (!hasOgawaraBni) {
+            this.state.bniMemberships.unshift({
+              id: 'bnim-ogawara-tifonet',
+              tenant_id: 'tenant-001',
+              person_id: ogawaraPerson.id,
+              chapter_id: 'chap-bni-194',
+              chapter_name: 'Tifonetチャプター',
+              region_name: '東京N.E.リージョン (Tokyo NE)',
+              category: 'ナラティブ取材記事・クラウドファンディング・補助金支援',
+              status: 'active',
+              joined_on: '2026-12-14',
+            });
+            changed = true;
+          }
+          const hasRel = (this.state.relationships || []).some(
+            r =>
+              (r.from_person_id === okamotoPerson.id && r.to_person_id === ogawaraPerson.id) ||
+              (r.from_person_id === ogawaraPerson.id && r.to_person_id === okamotoPerson.id)
+          );
+          if (!hasRel) {
+            this.state.relationships.push({
+              id: 'rel-okamoto-ogawara-tifonet',
+              tenant_id: 'tenant-001',
+              from_person_id: okamotoPerson.id,
+              to_person_id: ogawaraPerson.id,
+              relationship_type: '協業・同チャプター連携（Tifonetチャプター・合同会社EIGHT4）',
+              is_ai_inferred: false,
+              confidence: 0.99,
+              evidence_text: '2026/12/17 岡本亜実様との1to1面談にて、小川原陽子様と同一のTifonetチャプター所属かつ合同会社EIGHT4バックオフィス連携関係であることを確認。',
+              source_meeting_id: 'm-1797476601800-46aab',
+            });
+            changed = true;
+          }
+        }
+      }
     }
 
     // 1.8 全テナント共通ガード：万が一「全然大丈夫」等の非人名フレーズが人物名や会議名に残っていた場合は即座に文字起こし話者または要約内の実名へ自動修復
@@ -6235,7 +6346,7 @@ class DataStore {
     if (!obj) return false;
     const txt = `${obj.display_name || ''} ${obj.title || ''} ${obj.organization_name || ''} ${obj.chapter_name || ''} ${obj.category || ''} ${obj.notes || ''} ${obj.summary || ''} ${obj.service_title || ''} ${obj.fact_value || ''}`;
     return (
-      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
+      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|T4NETチャプター|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
       /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
       /[ãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\uFFFD\x80-\x9F]/.test(txt)
     );
@@ -6761,102 +6872,16 @@ class DataStore {
     const person = this.getPersonById(personId);
     if (!person) return null;
 
-    const normalizedRaw = chapterKeywordOrId
-      .replace(/^BNI\s*/i, '')
-      .replace(/シャングリア/g, 'シャングリラ')
-      .replace(/インビクタス|イミクタス/g, 'インヴィクタス')
-      .replace(/アルテミス/g, 'ARTEMIS')
-      .replace(/マジカル/g, 'Magical')
-      .replace(/フォワード/g, 'Forward')
-      .replace(/ビヨンド/g, 'Beyond')
-      .replace(/ソウルフル/g, 'Soulful')
-      .replace(/レヴォ|レボ/g, 'REvo')
-      .replace(/スリーウィン/g, '3Win')
-      .replace(/アンビシャス/g, 'Ambitious')
-      .replace(/アクア/g, 'AQUA')
-      .replace(/バグース/g, 'BAGUS')
-      .replace(/ビーウィズ/g, 'BeWith')
-      .replace(/バーディー/g, 'birdie')
-      .replace(/ブルージャイアント/g, 'BLUE GIANT')
-      .replace(/ボンド/g, 'BOND')
-      .replace(/ボーダレス/g, 'Borderless')
-      .replace(/ブラボー/g, 'BRAVO')
-      .replace(/ブリッジ/g, 'Bridge')
-      .replace(/キャノン|カノン/g, 'CanNon')
-      .replace(/カラフル/g, 'Colorfull')
-      .replace(/ディアー|ディア/g, 'DEER')
-      .replace(/エンパワー/g, 'Empower')
-      .replace(/ファイブスターズ|ファイブスター/g, 'Five-Stars')
-      .replace(/フラッグ/g, 'FLAG')
-      .replace(/フライト/g, 'FLIGHT')
-      .replace(/フォーエッジ/g, 'FourEdge')
-      .replace(/ガイエン/g, 'GaiYen')
-      .replace(/グレイン/g, 'GRAIN')
-      .replace(/ジーティー/g, 'GT')
-      .replace(/ヒカリ/g, 'HIKARI')
-      .replace(/レイク/g, 'Lake')
-      .replace(/レオ/g, 'LEO')
-      .replace(/リンクス/g, 'Links')
-      .replace(/マーベラス/g, 'Marvellous')
-      .replace(/マウンテンピーク/g, 'Mountain Peak')
-      .replace(/ネクストネオ/g, 'Next Neo')
-      .replace(/パラダイムシフト/g, 'ParadigmShift')
-      .replace(/リアライズ/g, 'REALIZE')
-      .replace(/サクラ/g, 'SAKURA')
-      .replace(/シード/g, 'SEED')
-      .replace(/スマイル/g, 'Smile')
-      .replace(/ストロング/g, 'Strong')
-      .replace(/スバル/g, 'SUBARU')
-      .replace(/タカミ/g, 'TAKAMI')
-      .replace(/タクミ/g, 'TAKUMI')
-      .replace(/ユニティー|ユニティ/g, 'UNiTY')
-      .replace(/ウィービリーブ/g, 'We Believe')
-      .replace(/満腹/g, '満福')
-      .replace(/ラインダース|マインダーズ|ライナッツ|ナインダーズ/g, 'ナインダーツ')
-      .replace(/ダンジリ|ダンジェリ/g, 'だんじり')
-      .trim();
+    const resolved = resolveOfficialBNIChapter(chapterKeywordOrId, regionHint);
+    const normalizedRaw = resolved.normalizedRaw;
     if (!normalizedRaw) return null;
 
-    // リージョンヒントの抽出（「京都のインヴィクタスチャプター」など「リージョン」という単語がなくても都道府県・地域名から自動検出）
-    let matchedReg: BNIRegion | undefined;
-    const combinedRegSearch = `${regionHint || ''} ${normalizedRaw}`;
-    const sortedRegions = [...OFFICIAL_BNI_REGIONS].sort((a, b) => {
-      const aBare = a.region_name.replace(/\s*\(.*?\)/, '').replace(/リージョン$/, '');
-      const bBare = b.region_name.replace(/\s*\(.*?\)/, '').replace(/リージョン$/, '');
-      return bBare.length - aBare.length;
-    });
-    for (const r of sortedRegions) {
-      const regBare = r.region_name.replace(/\s*\(.*?\)/, '').replace(/リージョン$/, '').trim();
-      if (regBare.length >= 2 && combinedRegSearch.includes(regBare)) {
-        matchedReg = r;
-        break;
-      }
-    }
-
-    // 1. まず全国401公式BNIチャプター（OFFICIAL_BNI_CHAPTERS）との照合を最優先で実行！
-    // （「彼は京都のインヴィクタスチャプター」のような文章が渡されても「インヴィクタスチャプター」に100%正確にマッチさせる）
+    let matchedReg: BNIRegion | undefined = resolved.region;
     let matchedChap: BNIChapter | undefined =
-      OFFICIAL_BNI_CHAPTERS.find(c => c.id === chapterKeywordOrId) ||
+      resolved.chapter ||
       this.state.bniChapters.find(c => c.id === chapterKeywordOrId && !c.id.startsWith('chap-custom-'));
 
-    if (!matchedChap) {
-      const sortedOfficialChaps = [...OFFICIAL_BNI_CHAPTERS].sort(
-        (a, b) => b.chapter_name.length - a.chapter_name.length
-      );
-      const candidates = sortedOfficialChaps.filter(c => {
-        const bare = c.chapter_name.replace(/チャプター$/, '').trim();
-        return bare.length >= 2 && normalizedRaw.toLowerCase().includes(bare.toLowerCase());
-      });
-      if (candidates.length > 0) {
-        if (matchedReg) {
-          matchedChap = candidates.find(c => c.region_id === matchedReg!.id) || candidates[0];
-        } else {
-          matchedChap = candidates[0];
-        }
-      }
-    }
-
-    // 2. 公式401チャプターにない新設チャプター名の場合でも、助詞（「は」「の」「を」「に」等）や代名詞（「彼は」「京都の」等）を厳格に除去して単語のみを抽出
+    // 公式401チャプターにない新設チャプター名の場合のみ、助詞・会話語を厳格除去してカスタム登録（京都リージョンへの無根拠フォールバックは廃止）
     let cleanChap = normalizedRaw.replace(/チャプター.*$/i, '').trim();
     if (!matchedChap) {
       const segments = cleanChap
@@ -6871,20 +6896,19 @@ class DataStore {
       ) {
         return null;
       }
-      const targetChapName = `${cleanChap}チャプター`;
-      matchedChap =
-        OFFICIAL_BNI_CHAPTERS.find(c => c.chapter_name.toLowerCase() === targetChapName.toLowerCase()) ||
-        OFFICIAL_BNI_CHAPTERS.find(c => c.chapter_name.toLowerCase().includes(cleanChap.toLowerCase()));
-
-      if (!matchedChap) {
-        const fallbackReg = matchedReg || OFFICIAL_BNI_REGIONS.find(r => r.id === 'reg-kyoto') || this.state.bniRegions[0];
+      const retryResolved = resolveOfficialBNIChapter(cleanChap, regionHint);
+      if (retryResolved.chapter) {
+        matchedChap = retryResolved.chapter;
+        matchedReg = retryResolved.region || matchedReg;
+      } else {
+        const targetChapName = `${cleanChap}チャプター`;
         matchedChap = {
           id: `chap-custom-${Date.now()}`,
-          region_id: fallbackReg?.id || 'reg-kyoto',
+          region_id: matchedReg?.id || 'reg-unknown',
           chapter_name: targetChapName,
           meeting_day: '定例会',
           meeting_time: '07:00 AM',
-          is_verified: true,
+          is_verified: false,
         };
         this.state.bniChapters.push(matchedChap);
       }
@@ -6899,7 +6923,7 @@ class DataStore {
 
     const regionName =
       matchedReg?.region_name ||
-      (regionHint ? `${regionHint.replace(/リージョン$/, '')}リージョン` : '京都リージョン (Kyoto)');
+      (regionHint ? `${regionHint.replace(/リージョン$/, '')}リージョン` : 'リージョン未確認');
 
     const existingActive = this.state.bniMemberships.find(
       m => m.tenant_id === tid && m.person_id === personId && m.status === 'active'
@@ -8085,11 +8109,7 @@ class DataStore {
       const genericChapReject = /^(?:うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自|僕の|私の|この|その|あの|どの|各|所属|今|次|複数|いろんな|色々|別|他|ある|某|全|新|旧|元|現)$/;
       const chMatches = Array.from(rawInput.matchAll(/([^\s\n、。「」『』()（）]{2,14}?チャプター)/g));
       for (const m of chMatches) {
-        const rawCh = m[0]
-          .replace(/^BNI\s*/i, '')
-          .replace(/シャングリア/g, 'シャングリラ')
-          .replace(/インビクタス|イミクタス/g, 'インヴィクタス')
-          .replace(/アルテミス/g, 'ARTEMIS');
+        const rawCh = normalizeChapterKeyword(m[0]);
         const stripped = rawCh.replace(/^.*?(?:リージョン|セントラル|センタール)の?/, '');
         const candidateCh = stripped.length > 4 ? stripped : rawCh;
         const bare = candidateCh
@@ -8098,12 +8118,10 @@ class DataStore {
           .filter(Boolean)
           .pop() || '';
         if (!bare || bare.length < 2 || genericChapReject.test(bare)) continue;
-        // 相手のチャプターとして公式BNIチャプターに一致するものを最優先（ただしオーナー自身のだんじりチャプターは除外）
-        const officialHit = OFFICIAL_BNI_CHAPTERS.find(
-          c => c.chapter_name.toLowerCase() === `${bare}チャプター`.toLowerCase()
-        );
-        if (officialHit && !/だんじり/.test(officialHit.chapter_name)) {
-          bniChapter = officialHit.chapter_name;
+        // 相手のチャプターとして公式BNIチャプター（音韻ファジー一致含む）に一致するものを最優先（ただしオーナー自身のだんじりチャプターは除外）
+        const resolvedOfficial = resolveOfficialBNIChapter(bare);
+        if (resolvedOfficial.chapter && !/だんじり/.test(resolvedOfficial.chapter.chapter_name)) {
+          bniChapter = resolvedOfficial.chapter.chapter_name;
           break;
         }
         if (!bniChapter && !/だんじり/.test(bare)) {
@@ -8442,6 +8460,7 @@ class DataStore {
           ? (window.localStorage.getItem('GEMINI_API_KEY') || '').trim()
           : '';
         const ownerProf = this.getCurrentOwnerProfile();
+        const officialChapterHints = detectOfficialBNIChapterHintsFromText(rawTranscript);
         let data: any = null;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
@@ -8454,6 +8473,7 @@ class DataStore {
                 participantHint: participantHintName,
                 tenantId: tid,
                 ownerProfile: ownerProf,
+                officialChapterHints,
                 apiKey,
               }),
             });
