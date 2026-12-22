@@ -1040,4 +1040,40 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     expect(mUnknown?.region_name).toBe('リージョン未確認');
     expect(mUnknown?.region_name).not.toContain('京都');
   });
+
+  it('Zoom話者ラベル「Trustile_KANAI」の事前予定なし文字起こしで「録音から自動解析された」や友人チャプター「カムイ」・否定句「ライバーじゃないんだけど」を誤登録せず、金井様・Trustile・東京MS IMPACTチャプターを正確に抽出すること', () => {
+    store.setTenantId('tenant-001');
+    const transcript = [
+      'Trustile_KANAI',
+      '15:01:26',
+      '金井の方ですね。銀座でオーダースーツのお店やらせてもらってて。',
+      '4/勝賀野 太郎/残置物撤去',
+      '15:01:30',
+      'はい、金井さんですね。ありがとうございます。',
+      'Trustile_KANAI',
+      '15:32:46',
+      'さっき言った神戸に住んでる友達の彼がカムイチャプターって聞いたことあります？',
+      '4/勝賀野 太郎/残置物撤去',
+      '15:36:27',
+      'え、金井さんの所属されてるのは東京のインパクトチャプターですよね？',
+      'Trustile_KANAI',
+      '15:36:32',
+      'はい、インパクトチャプター。エムエスリージョンなんすけど。',
+      'Trustile_KANAI',
+      '15:40:24',
+      'カテゴリーはライバーじゃないんだけど、ライバーも二人います。',
+    ].join('\n');
+
+    const res = store.autoRegisterFromPostMeetingTranscript(transcript);
+    expect(res.person.display_name).toBe('金井');
+    expect(res.person.display_name).not.toContain('録音から自動解析');
+    expect(res.summary.companyName).toBe('Trustile');
+    expect(res.summary.bniChapter).toBe('IMPACTチャプター');
+    expect(res.summary.bniCategory).not.toContain('ライバーじゃない');
+
+    const bni = store.getBNIMembershipsForPerson(res.person.id);
+    expect(bni[0]?.chapter_id).toBe('chap-bni-99');
+    expect(bni[0]?.chapter_name).toBe('IMPACTチャプター');
+    expect(bni[0]?.region_name).toBe('東京MSリージョン (Tokyo MS)');
+  });
 });

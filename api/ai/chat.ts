@@ -105,7 +105,7 @@ export default async function handler(req: any, res: any) {
    これらと疑問符「？」は1文字たりとも残さず、必ず標準語の書き言葉へ変換してください。
 2. ${ownerExclusionDesc}自身のプロフィールとお相手のプロフィールを絶対に混同しないでください。主役はお相手（${hintName || '面談相手'}）です。敬称はすべて「〜様」に統一してください。
 3. お相手の具体的なサービス内容・料金体系・強み・顧客比率・実績数値・所属コミュニティ・紹介してほしいターゲット層・双方で合意した具体的な紹介対象者名（フルネームや特徴）を漏れなく正確に構造化してください。
-4. BNIチャプター名およびコミュニティ名は音声認識誤字（例：「ラズベリー」→「ジャズベリー」、「シャングリア」→「シャングリラ」、「ラインダース/ナインダーズ」→「ナインダーツ」、「ダンジェリ/ランジニ」→「だんじり」、「インビクタス」→「インヴィクタス」、「マジカル」→「Magical」、「アルテミス」→「ARTEMIS」、「ティフォーネット/ティフォネット/T4NET」→「Tifonet」）を必ず公式表記（「ジャズベリーチャプター」「Magicalチャプター」「ARTEMISチャプター」「Tifonetチャプター」「インヴィクタスチャプター」「ナインダーツチャプター」「シャングリラチャプター」「だんじりチャプター」等）へ補正してください。また、「違うチャプター」「他のチャプター」「同じチャプター」等の会話表現を bniChapter に入れてはいけません（固有チャプター名が文字起こしに出ない場合は空文字にしてください）。なお、お相手の「チャプター所属リージョン（例：東京N.E.リージョン）」と「居住地・会社所在地（例：名古屋）」が異なるオンラインチャプターの場合は混同せず正確に区別してください。
+4. BNIチャプター名およびコミュニティ名は音声認識誤字（例：「ラズベリー」→「ジャズベリー」、「シャングリア」→「シャングリラ」、「ラインダース/ナインダーズ」→「ナインダーツ」、「ダンジェリ/ランジニ」→「だんじり」、「インビクタス」→「インヴィクタス」、「マジカル」→「Magical」、「アルテミス」→「ARTEMIS」、「ティフォーネット/ティフォネット/T4NET」→「Tifonet」、「インパクト」→「IMPACT」）を必ず公式表記（「ジャズベリーチャプター」「Magicalチャプター」「ARTEMISチャプター」「Tifonetチャプター」「IMPACTチャプター」「インヴィクタスチャプター」「ナインダーツチャプター」「シャングリラチャプター」「だんじりチャプター」等）へ補正してください。また、「違うチャプター」「他のチャプター」「同じチャプター」等の会話表現や、会話中に登場した第三者（友人など）のチャプターを本人の bniChapter に入れてはいけません（本人の固有チャプター名が文字起こしに出ない場合は空文字にしてください）。なお、お相手の「チャプター所属リージョン（例：東京N.E.リージョン、東京MSリージョン）」と「居住地・会社所在地（例：名古屋）」が異なるオンラインチャプターの場合は混同せず正確に区別してください。
 5. 【雑談・体調話の完全除外】冒頭のアイスブレイク（インフルエンザや風邪などの体調不良、寝起き、二日酔い、天候、遅刻、「この会議は〜を目的として行われた」等のメタ説明）は、overview・topic・personalNotes・promises のすべてから100%除外してください。
 6. 【イニシャル・ローマ字表記の実名解決】Zoom参加者が「K Kawasaki」「T. Yamada」などイニシャルやローマ字で表記されている場合、要約中に「Kは」「Tは」のようなアルファベット1文字の呼称を絶対に残さず、必ず漢字・カタカナの姓またはフルネーム（例：「川崎景様」「川崎様」「山田様」）に解決して記述してください。
 7. 【面談終盤の商材・協業話題の網羅】面談の後半・終盤に話された各参加者の本業（例：オーダースーツ事業など）や、${ownerDisplayName}様の商材（例：オーダーメイド腕時計「アステラ」、AI古物査定「カンテノ」等）とのクロスセル・協業話題も漏らさず抽出してください。
@@ -168,30 +168,40 @@ export default async function handler(req: any, res: any) {
       let lastError = '';
       for (const modelName of modelsToTry) {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(apiKey)}`;
-        const geminiRes = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { text: summarizePrompt },
-                  { text: `【面談文字起こし】\n${transcriptText}` },
-                ],
+        let geminiRes: Response;
+        try {
+          geminiRes = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(22000) : undefined,
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: summarizePrompt },
+                    { text: `【面談文字起こし】\n${transcriptText}` },
+                  ],
+                },
+              ],
+              generationConfig: {
+                response_mime_type: 'application/json',
+                temperature: 0.1,
               },
-            ],
-            generationConfig: {
-              response_mime_type: 'application/json',
-              temperature: 0.1,
-            },
-          }),
-        });
+            }),
+          });
+        } catch (fetchErr: any) {
+          lastError = fetchErr?.message || 'timeout';
+          continue;
+        }
         if (geminiRes.ok) {
           const data: any = await geminiRes.json();
           const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
           if (text) {
             const resultJson = JSON.parse(text.trim());
+            if (typeof resultJson.realName === 'string') {
+              resultJson.realName = resultJson.realName.replace(/[\s　]*(?:様|さん|氏)+$/g, '').trim();
+            }
             resultJson.overview = enforceWrittenStyle(resultJson.overview);
             resultJson.topic = enforceWrittenStyle(resultJson.topic);
             resultJson.serviceTitle = enforceWrittenStyle(resultJson.serviceTitle);

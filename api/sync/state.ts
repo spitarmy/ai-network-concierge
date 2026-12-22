@@ -28,6 +28,9 @@ const SAMPLE_IDS = new Set([
   'om-1797256140345', 'org-1797256140345',
   // 2026/12/17 岡本亜実様の誤推測「京都・T4NETチャプター」IDを永久遮断
   'bnim-1797476601828-omhi', 'chap-custom-1797476623960',
+  // 2026/12/22 金井様（Trustile / IMPACTチャプター）の誤解析ID（カムイチャプター・ライバーじゃないんだけど）を永久遮断
+  'bnim-1797922861707-n04g', 'bo-1797922861722-dx575',
+  'fact-top-m-1797922861674-m24gk-1797922861752', 'fact-prom-m-1797922861674-m24gk-1797922861752',
 ]);
 
 declare global {
@@ -232,7 +235,7 @@ function isMojibakeString(s?: string): boolean {
 function isColloquialOrPlaceholder(item: any): boolean {
   const txt = `${item?.display_name || ''} ${item?.title || ''} ${item?.organization_name || ''} ${item?.chapter_name || ''} ${item?.category || ''} ${item?.notes || ''} ${item?.summary || ''} ${item?.service_title || ''} ${item?.fact_value || ''}`;
   return (
-    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|T4NETチャプター|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
+    /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|T4NETチャプター|録音から自動解析された|ライバーじゃないんだけど|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
     /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
     isMojibakeString(txt)
   );
@@ -1305,6 +1308,140 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
             evidence_text: '2026/12/17 岡本亜実様との1to1面談にて、小川原陽子様と同一のTifonetチャプター所属かつ合同会社EIGHT4バックオフィス連携関係であることを確認。',
             source_meeting_id: 'm-1797476601800-46aab',
           });
+        }
+      }
+    }
+
+    // 2026/12/22 金井様（Trustile 代表 / 東京MSリージョン・IMPACTチャプター）をサーバー側でも完全修復
+    const kanaiPerson = state.persons.find(
+      (p: any) =>
+        p?.tenant_id === 'tenant-001' &&
+        p?.status !== 'deleted' &&
+        (p?.id === 'p-1797922861661-j8vko' || /録音から自動解析された/.test(p?.display_name || ''))
+    );
+    if (kanaiPerson) {
+      kanaiPerson.display_name = '金井';
+      kanaiPerson.phonetic_name = 'カナイ';
+      kanaiPerson.status = 'active';
+      kanaiPerson.is_name_verified = true;
+      kanaiPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(kanaiPerson.category_tags || [])]));
+      kanaiPerson.office_address = '東京都中央区銀座（完全予約制・開業5年目）';
+      kanaiPerson.service_areas = ['東京都', '銀座', '関東一円', '全国出張・トランクショー対応'];
+      kanaiPerson.notes =
+        'BNI 東京MSリージョン（Tokyo MS）「IMPACT（インパクト）チャプター」所属（4期目・トラフィックライト非公開の独自運営）。Trustile（トラスタイル）代表として東京都中央区銀座で完全予約制オーダースーツ店を経営（開業5年目・店舗4年目）。銀座の創業100年超の老舗正規輸入時計商社（ロレックス正規卸元・カシオ〜パテックフィリップ取扱）で20年間勤務（直営店→百貨店→法人外商OEM→VIP個人外商）した経歴を持ち、「日本で一番時計に詳しいオーダースーツ屋」を自負。日本オーダースーツ技能認定協会（全国約150名所属）加盟。約2時間の徹底ヒアリングから「成功のための印象設計図」を逆算提案するスタイルが強み。勝賀野様のカスタムオーダー腕時計「アステラ」に対し、「日本一時計に詳しいスーツ屋監修モデル」や葬儀社制服セット・ゴルフチャプター向けクラブジャケット＋時計セット・法人創立記念／コンペ景品等の協業案を協議。次回東京出張時の食事会および双方の人脈紹介（IMPACTチャプター内ライバー2名、全国オーダースーツ同業者、神戸・カムイチャプターの美容クリニック経営者・西川様、新宿の整体師様等）で合意。静岡生まれ・札幌育ち（5歳まで）・東京足立区竹の塚出身、53歳、10歳年下の奥様と4歳の息子様。趣味は格闘ゲーム（カプコン・スト2世代）・モンハン・ゴルフ（連絡はMessenger中心）。';
+
+      if (!Array.isArray(state.bniMemberships)) state.bniMemberships = [];
+      state.bniMemberships = state.bniMemberships.filter(
+        (bm: any) => !(bm?.person_id === kanaiPerson.id && (bm?.id === 'bnim-1797922861707-n04g' || /カムイ|ライバーじゃない/.test(`${bm?.chapter_name || ''} ${bm?.category || ''}`)))
+      );
+      if (!state.bniMemberships.some((bm: any) => bm?.person_id === kanaiPerson.id && bm?.chapter_id === 'chap-bni-99')) {
+        state.bniMemberships.unshift({
+          id: 'bnim-kanai-impact',
+          tenant_id: 'tenant-001',
+          person_id: kanaiPerson.id,
+          chapter_id: 'chap-bni-99',
+          chapter_name: 'IMPACTチャプター',
+          region_name: '東京MSリージョン (Tokyo MS)',
+          category: 'オーダースーツ（印象設計・銀座店舗）',
+          status: 'active',
+          joined_on: '2026-12-22',
+        });
+      }
+
+      if (!Array.isArray(state.organizationMemberships)) state.organizationMemberships = [];
+      if (!state.organizationMemberships.some((om: any) => om?.person_id === kanaiPerson.id && /Trustile/i.test(om?.organization_name || ''))) {
+        state.organizationMemberships.unshift({
+          id: 'om-kanai-trustile',
+          tenant_id: 'tenant-001',
+          person_id: kanaiPerson.id,
+          organization_id: 'org-kanai-trustile',
+          organization_name: 'Trustile（トラスタイル）',
+          title: '代表',
+          is_current: true,
+        });
+      }
+
+      if (!Array.isArray(state.businessOfferings)) state.businessOfferings = [];
+      state.businessOfferings = state.businessOfferings.filter(
+        (bo: any) => !(bo?.person_id === kanaiPerson.id && (bo?.id === 'bo-1797922861722-dx575' || /ライバーじゃない/.test(bo?.service_title || '')))
+      );
+      if (!state.businessOfferings.some((bo: any) => bo?.id === 'bo-kanai-trustile')) {
+        state.businessOfferings.unshift({
+          id: 'bo-kanai-trustile',
+          tenant_id: 'tenant-001',
+          person_id: kanaiPerson.id,
+          service_title: '銀座オーダースーツ「Trustile」（2時間ヒアリングによる印象設計）',
+          specialties:
+            '開業5年目・東京都中央区銀座の完全予約制オーダースーツ店。約2時間の徹底ヒアリング（職業・価値観・家族構成・目標）から「見た目で損をしない印象設計図」を逆算し、士業・保険営業・経営者の信頼感を高めるスーツを仕立てる。時計業界20年（直営・百貨店・法人外商・VIP外商）の知見を活かした高級時計相談や、ゴルフチャプター向けクラブジャケット提案・地方トランクショー展開にも対応。',
+          target_clients:
+            '見た目で損をしていると感じる経営者・個人事業主、信頼感が重要な士業（弁護士・税理士）・保険営業、銀座で本格的なスーツを仕立てたい方、高級時計購入相談者、ゴルフチャプター等のチームジャケット検討層',
+          service_area: '東京都・銀座・関東一円・全国出張対応',
+          is_active: true,
+        });
+      }
+
+      if (!Array.isArray(state.facts)) state.facts = [];
+      state.facts = state.facts.filter(
+        (f: any) =>
+          !(
+            f?.person_id === kanaiPerson.id &&
+            (['fact-top-m-1797922861674-m24gk-1797922861752', 'fact-prom-m-1797922861674-m24gk-1797922861752'].includes(f?.id) ||
+              /録音から自動解析された|ライバーじゃないんだけど/.test(f?.fact_value || ''))
+          )
+      );
+      if (!state.facts.some((f: any) => f?.id === 'fact-kanai-topic-1')) {
+        state.facts.unshift(
+          {
+            id: 'fact-kanai-topic-1',
+            tenant_id: 'tenant-001',
+            person_id: kanaiPerson.id,
+            fact_category: 'topic',
+            fact_key: '盛り上がった話題・本業と強み',
+            fact_value:
+              '【本業・強み・経歴】\n・Trustile（トラスタイル）代表（東京都中央区銀座・開業5年目）。約2時間の徹底ヒアリングから「成功のための印象設計図」を逆算して提案する完全予約制オーダースーツ事業を展開。日本オーダースーツ技能認定協会（全国約150名）所属。\n・銀座の創業100年超の老舗正規輸入時計商社（ロレックス正規卸元）で20年間勤務し、G-SHOCK法人OEMから億単位のパテックフィリップVIP外商まで幅広く経験した「日本で一番時計に詳しいオーダースーツ屋」。\n\n【カスタム腕時計「アステラ」協業案・紹介ターゲット】\n・スーツ×腕時計のパッケージ提案（葬儀社向け制服＋シンプル時計セット、ゴルフ主体BNIチャプター向けクラブジャケット＋お揃い時計、法人創立記念・ゴルフコンペ景品、地方トランクショー共同開催）。\n・法人大口対応（1日200本組立可能）を前面に出しつつ1本から対応可能と伝える提案手法や、倫理法人会との相性をアドバイス。\n・紹介ターゲット：弁護士・税理士・保険営業・ブランディング重視の個人事業主、高級時計購入相談者。',
+            source_type: 'meeting_speech',
+            source_id: 'm-1797922861674-m24gk',
+            source_evidence: '2026/12/22 Zoom 1to1面談（金井様）',
+            confidence: 0.99,
+            verification_status: 'verified',
+            visibility: 'referral_eligible',
+            valid_from: '2026-12-22T07:01:01.661Z',
+            created_at: '2026-12-22T07:01:01.661Z',
+          },
+          {
+            id: 'fact-kanai-promise-1',
+            tenant_id: 'tenant-001',
+            person_id: kanaiPerson.id,
+            fact_category: 'promise',
+            fact_key: '保留中の約束・ToDo',
+            fact_value:
+              '勝賀野太郎様から金井様へ：次回東京出張時（四半期に1回ペース）にMessengerで連絡し銀座周辺で食事会を実施する / 勝賀野太郎様から金井様へ：新宿エリアで出張・レンタルサロン型整体を営む京都出身の幼馴染へスーツ紹介を打診する / 金井様から勝賀野太郎様へ：IMPACTチャプター内のライブ配信者2名（代行業務・恋愛相談講師の女性、シンガーソングライター女性）および関東の残置物撤去・遺品整理事業者を紹介する / 金井様から勝賀野太郎様へ：日本オーダースーツ技能認定協会の同業オーダースーツ事業者（時計事業に関心のある層）および神戸・カムイチャプターの美容クリニック経営者・西川様（バー「Route Z」案内＋再生医療連携）を紹介する / 金井様にて共有済みのカスタム腕時計「アステラ」ホームページ・資料を確認し、協業・パッケージ提案を検討する',
+            source_type: 'meeting_speech',
+            source_id: 'm-1797922861674-m24gk',
+            source_evidence: '2026/12/22 Zoom 1to1面談 Next Steps',
+            confidence: 0.99,
+            verification_status: 'verified',
+            visibility: 'referral_eligible',
+            valid_from: '2026-12-22T07:01:01.661Z',
+            created_at: '2026-12-22T07:01:01.661Z',
+          }
+        );
+      }
+
+      if (Array.isArray(state.meetings)) {
+        for (const m of state.meetings) {
+          if (m?.id === 'm-1797922861674-m24gk' || /録音から自動解析された/.test(m?.title || '')) {
+            m.title = '金井様と1to1面談（東京MS・IMPACTチャプター / Trustile 銀座オーダースーツ×腕時計アステラ協業）';
+          }
+        }
+      }
+      if (Array.isArray(state.transcripts)) {
+        for (const tr of state.transcripts) {
+          if (tr?.meeting_id === 'm-1797922861674-m24gk') {
+            tr.summary =
+              'BNI東京MSリージョン「IMPACTチャプター」所属で、東京都中央区銀座にて完全予約制オーダースーツ店「Trustile（トラスタイル）」を経営する金井様との1to1面談。金井様は銀座の老舗正規輸入時計商社で20年間（直営・百貨店・法人OEM・VIP外商）従事した経歴を持ち、「日本で一番時計に詳しいオーダースーツ屋」として2時間の徹底ヒアリングに基づく「印象設計」スーツを提供している。面談では勝賀野様のカスタムオーダー腕時計「アステラ」の協業（葬儀社制服セット、ゴルフチャプター向けクラブジャケット＋時計セット、法人創立記念／コンペ景品、地方トランクショー等）を協議し、次回東京出張時の会食および双方の人脈紹介（IMPACTチャプター内ライバー2名、日本オーダースーツ技能認定協会の同業者、神戸の美容クリニック経営者・西川様、新宿の整体師様等）で合意した。\n・【本業・強み】Trustile（銀座・開業5年目）。2時間ヒアリングで印象設計図を作成し士業・経営者の信頼感を高めるオーダースーツを提供。\n・【協業・紹介方針】腕時計「アステラ」のパッケージ提案・同業スーツ店への紹介、ライバー2名・西川様（美容クリニック）との連携、次回東京出張時の食事会セッティング。';
+            tr.ai_refined = true;
+          }
         }
       }
     }

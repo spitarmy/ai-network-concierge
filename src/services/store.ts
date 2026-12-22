@@ -3844,7 +3844,7 @@ class DataStore {
     if (!t || t.length < 2 || t.length > 14) return true;
     // 相槌・会話表現・形容詞・一般名詞・文断片は絶対に人名として扱わない
     if (
-      /大丈夫|全然|お疲れ|ありがと|よろしく|すみません|すいません|ごめん|ほんま|めっちゃ|素晴らし|結構|一応|誰か|今日|明日|明後日|昨日|今週|来週|再来週|今月|来月|今年|来年|時間|後半|前半|最後|最初|画面|共有|資料|文字起こし|会議|面談|打合せ|打ち合わせ|予定|相手未特定|面談のお相手|名称未設定|参加者|自分|ホスト|代表|社長|先生|株式会社|合同会社|有限会社|一般社団法人|チャプター|リージョン|カテゴリー|トレーニング|キースキル|紹介|相談|確認|了解|承知|問題ない|オッケー|OK|はい|ええ|ああ|うん|なるほど|そうなん|そうですね|ぼちぼち|だいたい|なんや|うわあ|よし|これ|それ|あれ|どれ|ここ|そこ|あそこ|どこ/.test(
+      /大丈夫|全然|お疲れ|ありがと|よろしく|すみません|すいません|ごめん|ほんま|めっちゃ|素晴らし|結構|一応|誰か|今日|明日|明後日|昨日|今週|来週|再来週|今月|来月|今年|来年|時間|後半|前半|最後|最初|画面|共有|資料|文字起こし|録音から自動解析|自動解析|会議|面談|打合せ|打ち合わせ|予定|相手未特定|面談のお相手|名称未設定|参加者|自分|ホスト|代表|社長|先生|株式会社|合同会社|有限会社|一般社団法人|チャプター|リージョン|カテゴリー|トレーニング|キースキル|紹介|相談|確認|了解|承知|問題ない|オッケー|OK|はい|ええ|ああ|うん|なるほど|そうなん|そうですね|ぼちぼち|だいたい|なんや|うわあ|よし|これ|それ|あれ|どれ|ここ|そこ|あそこ|どこ/.test(
         t
       )
     ) {
@@ -5059,6 +5059,156 @@ class DataStore {
               evidence_text: '2026/12/17 岡本亜実様との1to1面談にて、小川原陽子様と同一のTifonetチャプター所属かつ合同会社EIGHT4バックオフィス連携関係であることを確認。',
               source_meeting_id: 'm-1797476601800-46aab',
             });
+            changed = true;
+          }
+        }
+      }
+
+      // 2026/12/22 金井様（Trustile 代表 / 東京MSリージョン・IMPACTチャプター）の誤登録「録音から自動解析された・カムイチャプター・ライバーじゃないんだけど」を完全修復
+      const kanaiPerson = (this.state.persons || []).find(
+        p =>
+          p.tenant_id === 'tenant-001' &&
+          p.status !== 'deleted' &&
+          (p.id === 'p-1797922861661-j8vko' || /録音から自動解析された/.test(p.display_name || ''))
+      );
+      if (kanaiPerson) {
+        const cleanKanaiNotes =
+          'BNI 東京MSリージョン（Tokyo MS）「IMPACT（インパクト）チャプター」所属（4期目・トラフィックライト非公開の独自運営）。Trustile（トラスタイル）代表として東京都中央区銀座で完全予約制オーダースーツ店を経営（開業5年目・店舗4年目）。銀座の創業100年超の老舗正規輸入時計商社（ロレックス正規卸元・カシオ〜パテックフィリップ取扱）で20年間勤務（直営店→百貨店→法人外商OEM→VIP個人外商）した経歴を持ち、「日本で一番時計に詳しいオーダースーツ屋」を自負。日本オーダースーツ技能認定協会（全国約150名所属）加盟。約2時間の徹底ヒアリングから「成功のための印象設計図」を逆算提案するスタイルが強み。勝賀野様のカスタムオーダー腕時計「アステラ」に対し、「日本一時計に詳しいスーツ屋監修モデル」や葬儀社制服セット・ゴルフチャプター向けクラブジャケット＋時計セット・法人創立記念／コンペ景品等の協業案を協議。次回東京出張時の食事会および双方の人脈紹介（IMPACTチャプター内ライバー2名、全国オーダースーツ同業者、神戸・カムイチャプターの美容クリニック経営者・西川様、新宿の整体師様等）で合意。静岡生まれ・札幌育ち（5歳まで）・東京足立区竹の塚出身、53歳、10歳年下の奥様と4歳の息子様。趣味は格闘ゲーム（カプコン・スト2世代）・モンハン・ゴルフ（連絡はMessenger中心）。';
+        if (
+          kanaiPerson.display_name !== '金井' ||
+          kanaiPerson.phonetic_name !== 'カナイ' ||
+          !kanaiPerson.is_name_verified ||
+          /録音から自動解析された|カムイチャプター|ライバーじゃないんだけど/.test(kanaiPerson.notes || '')
+        ) {
+          kanaiPerson.display_name = '金井';
+          kanaiPerson.phonetic_name = 'カナイ';
+          kanaiPerson.status = 'active';
+          kanaiPerson.is_name_verified = true;
+          kanaiPerson.category_tags = Array.from(new Set(['BNI', '仕事', ...(kanaiPerson.category_tags || [])]));
+          kanaiPerson.office_address = '東京都中央区銀座（完全予約制・開業5年目）';
+          kanaiPerson.service_areas = ['東京都', '銀座', '関東一円', '全国出張・トランクショー対応'];
+          kanaiPerson.notes = cleanKanaiNotes;
+          changed = true;
+        }
+
+        const bogusKanaiIds = [
+          'bnim-1797922861707-n04g',
+          'bo-1797922861722-dx575',
+          'fact-top-m-1797922861674-m24gk-1797922861752',
+          'fact-prom-m-1797922861674-m24gk-1797922861752',
+        ];
+        for (const bid of bogusKanaiIds) this.deletedIds.add(bid);
+
+        const prevBni = (this.state.bniMemberships || []).length;
+        this.state.bniMemberships = (this.state.bniMemberships || []).filter(
+          bm => !(bm.person_id === kanaiPerson.id && (bm.id === 'bnim-1797922861707-n04g' || /カムイ|ライバーじゃない/.test(`${bm.chapter_name || ''} ${bm.category || ''}`)))
+        );
+        if ((this.state.bniMemberships || []).length !== prevBni) changed = true;
+        if (!(this.state.bniMemberships || []).some(bm => bm.person_id === kanaiPerson.id && bm.chapter_id === 'chap-bni-99')) {
+          this.state.bniMemberships.unshift({
+            id: 'bnim-kanai-impact',
+            tenant_id: 'tenant-001',
+            person_id: kanaiPerson.id,
+            chapter_id: 'chap-bni-99',
+            chapter_name: 'IMPACTチャプター',
+            region_name: '東京MSリージョン (Tokyo MS)',
+            category: 'オーダースーツ（印象設計・銀座店舗）',
+            status: 'active',
+            joined_on: '2026-12-22',
+          });
+          changed = true;
+        }
+
+        if (!(this.state.organizationMemberships || []).some(om => om.person_id === kanaiPerson.id && /Trustile/i.test(om.organization_name || ''))) {
+          this.state.organizationMemberships.unshift({
+            id: 'om-kanai-trustile',
+            tenant_id: 'tenant-001',
+            person_id: kanaiPerson.id,
+            organization_id: 'org-kanai-trustile',
+            organization_name: 'Trustile（トラスタイル）',
+            title: '代表',
+            is_current: true,
+          });
+          changed = true;
+        }
+
+        this.state.businessOfferings = (this.state.businessOfferings || []).filter(
+          bo => !(bo.person_id === kanaiPerson.id && (bo.id === 'bo-1797922861722-dx575' || /ライバーじゃない/.test(bo.service_title || '')))
+        );
+        if (!(this.state.businessOfferings || []).some(bo => bo.id === 'bo-kanai-trustile')) {
+          this.state.businessOfferings.unshift({
+            id: 'bo-kanai-trustile',
+            tenant_id: 'tenant-001',
+            person_id: kanaiPerson.id,
+            service_title: '銀座オーダースーツ「Trustile」（2時間ヒアリングによる印象設計）',
+            specialties:
+              '開業5年目・東京都中央区銀座の完全予約制オーダースーツ店。約2時間の徹底ヒアリング（職業・価値観・家族構成・目標）から「見た目で損をしない印象設計図」を逆算し、士業・保険営業・経営者の信頼感を高めるスーツを仕立てる。時計業界20年（直営・百貨店・法人外商・VIP外商）の知見を活かした高級時計相談や、ゴルフチャプター向けクラブジャケット提案・地方トランクショー展開にも対応。',
+            target_clients:
+              '見た目で損をしていると感じる経営者・個人事業主、信頼感が重要な士業（弁護士・税理士）・保険営業、銀座で本格的なスーツを仕立てたい方、高級時計購入相談者、ゴルフチャプター等のチームジャケット検討層',
+            service_area: '東京都・銀座・関東一円・全国出張対応',
+            is_active: true,
+          });
+          changed = true;
+        }
+
+        this.state.facts = (this.state.facts || []).filter(
+          f =>
+            !(
+              f.person_id === kanaiPerson.id &&
+              (bogusKanaiIds.includes(f.id) || /録音から自動解析された|ライバーじゃないんだけど/.test(f.fact_value || ''))
+            )
+        );
+        if (!(this.state.facts || []).some(f => f.id === 'fact-kanai-topic-1')) {
+          this.state.facts.unshift(
+            {
+              id: 'fact-kanai-topic-1',
+              tenant_id: 'tenant-001',
+              person_id: kanaiPerson.id,
+              fact_category: 'topic',
+              fact_key: '盛り上がった話題・本業と強み',
+              fact_value:
+                '【本業・強み・経歴】\n・Trustile（トラスタイル）代表（東京都中央区銀座・開業5年目）。約2時間の徹底ヒアリングから「成功のための印象設計図」を逆算して提案する完全予約制オーダースーツ事業を展開。日本オーダースーツ技能認定協会（全国約150名）所属。\n・銀座の創業100年超の老舗正規輸入時計商社（ロレックス正規卸元）で20年間勤務し、G-SHOCK法人OEMから億単位のパテックフィリップVIP外商まで幅広く経験した「日本で一番時計に詳しいオーダースーツ屋」。\n\n【カスタム腕時計「アステラ」協業案・紹介ターゲット】\n・スーツ×腕時計のパッケージ提案（葬儀社向け制服＋シンプル時計セット、ゴルフ主体BNIチャプター向けクラブジャケット＋お揃い時計、法人創立記念・ゴルフコンペ景品、地方トランクショー共同開催）。\n・法人大口対応（1日200本組立可能）を前面に出しつつ1本から対応可能と伝える提案手法や、倫理法人会との相性をアドバイス。\n・紹介ターゲット：弁護士・税理士・保険営業・ブランディング重視の個人事業主、高級時計購入相談者。',
+              source_type: 'meeting_speech',
+              source_id: 'm-1797922861674-m24gk',
+              source_evidence: '2026/12/22 Zoom 1to1面談（金井様）',
+              confidence: 0.99,
+              verification_status: 'verified',
+              visibility: 'referral_eligible',
+              valid_from: '2026-12-22T07:01:01.661Z',
+              created_at: '2026-12-22T07:01:01.661Z',
+            },
+            {
+              id: 'fact-kanai-promise-1',
+              tenant_id: 'tenant-001',
+              person_id: kanaiPerson.id,
+              fact_category: 'promise',
+              fact_key: '保留中の約束・ToDo',
+              fact_value:
+                '勝賀野太郎様から金井様へ：次回東京出張時（四半期に1回ペース）にMessengerで連絡し銀座周辺で食事会を実施する / 勝賀野太郎様から金井様へ：新宿エリアで出張・レンタルサロン型整体を営む京都出身の幼馴染へスーツ紹介を打診する / 金井様から勝賀野太郎様へ：IMPACTチャプター内のライブ配信者2名（代行業務・恋愛相談講師の女性、シンガーソングライター女性）および関東の残置物撤去・遺品整理事業者を紹介する / 金井様から勝賀野太郎様へ：日本オーダースーツ技能認定協会の同業オーダースーツ事業者（時計事業に関心のある層）および神戸・カムイチャプターの美容クリニック経営者・西川様（バー「Route Z」案内＋再生医療連携）を紹介する / 金井様にて共有済みのカスタム腕時計「アステラ」ホームページ・資料を確認し、協業・パッケージ提案を検討する',
+              source_type: 'meeting_speech',
+              source_id: 'm-1797922861674-m24gk',
+              source_evidence: '2026/12/22 Zoom 1to1面談 Next Steps',
+              confidence: 0.99,
+              verification_status: 'verified',
+              visibility: 'referral_eligible',
+              valid_from: '2026-12-22T07:01:01.661Z',
+              created_at: '2026-12-22T07:01:01.661Z',
+            }
+          );
+          changed = true;
+        }
+
+        for (const m of this.state.meetings || []) {
+          if (m.id === 'm-1797922861674-m24gk' || /録音から自動解析された/.test(m.title || '')) {
+            m.title = '金井様と1to1面談（東京MS・IMPACTチャプター / Trustile 銀座オーダースーツ×腕時計アステラ協業）';
+            changed = true;
+          }
+        }
+        for (const tr of this.state.transcripts || []) {
+          if (tr.meeting_id === 'm-1797922861674-m24gk' && /録音から自動解析された|ライバーじゃないんだけど/.test(tr.summary || '')) {
+            tr.summary =
+              'BNI東京MSリージョン「IMPACTチャプター」所属で、東京都中央区銀座にて完全予約制オーダースーツ店「Trustile（トラスタイル）」を経営する金井様との1to1面談。金井様は銀座の老舗正規輸入時計商社で20年間（直営・百貨店・法人OEM・VIP外商）従事した経歴を持ち、「日本で一番時計に詳しいオーダースーツ屋」として2時間の徹底ヒアリングに基づく「印象設計」スーツを提供している。面談では勝賀野様のカスタムオーダー腕時計「アステラ」の協業（葬儀社制服セット、ゴルフチャプター向けクラブジャケット＋時計セット、法人創立記念／コンペ景品、地方トランクショー等）を協議し、次回東京出張時の会食および双方の人脈紹介（IMPACTチャプター内ライバー2名、日本オーダースーツ技能認定協会の同業者、神戸の美容クリニック経営者・西川様、新宿の整体師様等）で合意した。\n・【本業・強み】Trustile（銀座・開業5年目）。2時間ヒアリングで印象設計図を作成し士業・経営者の信頼感を高めるオーダースーツを提供。\n・【協業・紹介方針】腕時計「アステラ」のパッケージ提案・同業スーツ店への紹介、ライバー2名・西川様（美容クリニック）との連携、次回東京出張時の食事会セッティング。';
+            (tr as any).ai_refined = true;
             changed = true;
           }
         }
@@ -6346,7 +6496,7 @@ class DataStore {
     if (!obj) return false;
     const txt = `${obj.display_name || ''} ${obj.title || ''} ${obj.organization_name || ''} ${obj.chapter_name || ''} ${obj.category || ''} ${obj.notes || ''} ${obj.summary || ''} ${obj.service_title || ''} ${obj.fact_value || ''}`;
     return (
-      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|T4NETチャプター|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
+      /LINEでZoom URLのみ受領|\[Zoom特定メモ\]|\[面談要約\]|この会議は、|もうバーも大好きやし|サッカーボール蹴るなんて|さんであの奈良かに行ってみたいな|ラズベリーでの交流会|正勝賀野|インフルエンザに感染し体調を崩している|寝起きで参加している|桑本みき|風邪気味のため声が聞きにくい|体調不良のため声が小さい|リライトチャプター|全然大丈夫|株式会社が入るから|合同会社レベル|株式会社レベル|T4NETチャプター|録音から自動解析された|ライバーじゃないんだけど|High\s*野|違うチャプター|何何？カテゴリ？|エーキューバンされて|喋っとったんすよ|観葉植）|飲食店（バー）マス）|BNIシナジーチャプターメ）/i.test(txt) ||
       /(^|[、。・:：\s「『（(とをへにがはも])K(?=[はがもにのへと、。・\s」』）)]|$)/m.test(txt) ||
       /[ãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ\uFFFD\x80-\x9F]/.test(txt)
     );
@@ -7967,11 +8117,12 @@ class DataStore {
     const isKnownParticipant =
       existingParticipant &&
       !existingParticipant.display_name.startsWith('相手未特定') &&
-      !existingParticipant.display_name.startsWith('面談のお相手');
+      !existingParticipant.display_name.startsWith('面談のお相手') &&
+      !existingParticipant.display_name.includes('録音から自動解析');
 
     let realName = isKnownParticipant
       ? (participantHint.personName || existingParticipant.display_name)
-      : (titleHint.personName && !/面談|予定|Zoom/.test(titleHint.personName) ? titleHint.personName : '面談のお相手');
+      : (titleHint.personName && !/面談|予定|Zoom|録音から自動解析|自動解析/.test(titleHint.personName) ? titleHint.personName : '面談のお相手');
     let companyName = participantHint.company || titleHint.company || '';
     let title = '';
     let bniChapter = '';
@@ -7999,13 +8150,16 @@ class DataStore {
         }
         const nextLine = rawLinesAll[lineIdx + 1] || '';
         const isNextLineTimestamp = /^\d{1,2}:\d{2}(:\d{2})?(\.\d+)?(\s*-->.*)?$/.test(nextLine);
-        const speakerHeadPart = line.split(/[/／]/)[0]?.trim() || '';
+        const speakerHeadPart = line.split(/[/／_]/)[0]?.trim() || '';
+        const speakerTailPart = line.split(/[/／_]/).slice(-1)[0]?.trim() || '';
         if (
           isNextLineTimestamp &&
           line.length <= 36 &&
           !/[。、！？!?ですますでした]$/.test(line) &&
-          (this.isSelfSpeaker(line) || !this.isNonPersonPhrase(speakerHeadPart)) &&
-          (line.includes('/') || line.includes('／') || /^[一-龯ぁ-んァ-ヶーA-Za-z\s]{2,12}$/.test(line))
+          (this.isSelfSpeaker(line) ||
+            !this.isNonPersonPhrase(speakerHeadPart) ||
+            (line.includes('_') && /^[A-Za-z一-龯ぁ-んァ-ヶー]{2,14}$/.test(speakerTailPart))) &&
+          (line.includes('/') || line.includes('／') || line.includes('_') || /^[一-龯ぁ-んァ-ヶーA-Za-z0-9\-\s]{2,20}$/.test(line))
         ) {
           currentSpeaker = line;
           continue;
@@ -8021,16 +8175,38 @@ class DataStore {
       // 1. お名前抽出（勝賀野様自身の自己紹介は厳格に除外、事前予定が姓のみの場合も文字起こしのフルネームへ自動昇格）
       const isSurnameOnly = isKnownParticipant && !realName.includes(' ') && /^[一-龯]{1,3}$/.test(realName);
       if (!isKnownParticipant || realName.includes('の') || isSurnameOnly) {
+        const rawExternalSpeakers = Array.from(
+          new Set(utterancesList.map(u => u.speaker).filter(sp => sp && !this.isSelfSpeaker(sp)))
+        );
         const externalSpeakers = Array.from(
           new Set(
-            utterancesList
-              .map(u => u.speaker)
-              .filter(sp => sp && !this.isSelfSpeaker(sp))
-              .map(sp => this.normalizeSpeakerName(sp))
+            rawExternalSpeakers
+              .map(sp => {
+                // 「Trustile_KANAI」のような「社名_姓」ローマ字表記は末尾トークンを切り出し
+                const underParts = sp.split('_').map(s => s.trim()).filter(Boolean);
+                if (underParts.length >= 2 && /^[A-Za-z]{2,14}$/.test(underParts[underParts.length - 1])) {
+                  return underParts[underParts.length - 1];
+                }
+                return this.normalizeSpeakerName(sp);
+              })
               .filter(sp => sp.length >= 2 && sp !== '参加者')
           )
         );
-        const fullSpeaker = externalSpeakers.find(sp => sp.includes(' ') || sp.length >= 4);
+        // 話者ラベルがローマ字のみ（例: Trustile_KANAI → KANAI）の場合、ホスト側が相手を呼んでいる漢字姓（「金井さん」等）を優先抽出
+        const hostSpokenText = utterancesList
+          .filter(u => u.speaker && this.isSelfSpeaker(u.speaker))
+          .map(u => u.text)
+          .join('\n');
+        const addressedCounts = new Map<string, number>();
+        for (const am of hostSpokenText.matchAll(/([一-龯]{2,4})(?:さん|様)(?=[、。\sはがのもでにと？?]|$)/g)) {
+          const cand = am[1];
+          if (cand && !this.isSelfSpeaker(cand) && !this.isNonPersonPhrase(cand) && !/生姜|勝賀野|太郎|西川|三島/.test(cand)) {
+            addressedCounts.set(cand, (addressedCounts.get(cand) || 0) + 1);
+          }
+        }
+        const topAddressedKanji = Array.from(addressedCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+        const fullSpeaker = externalSpeakers.find(sp => !/^[A-Za-z\s]+$/.test(sp) && (sp.includes(' ') || sp.length >= 4));
         const nameMatch = rawInput.match(/(?:高橋 誠治|高橋誠治|山田 太郎|山田太郎|佐藤 由香|佐藤由香|田中 健二|田中健二|鈴木 一郎|鈴木一郎|田中 義博|田中義博|木村 尚史|木村尚史|辻 晃典|辻晃典)/);
         if (fullSpeaker) {
           const parts = fullSpeaker.trim().split(/\s+/);
@@ -8049,11 +8225,13 @@ class DataStore {
           const raw = nameMatch[0];
           realName = raw.includes(' ') ? raw : `${raw.slice(0, 2)} ${raw.slice(2)}`;
         } else if (!isSurnameOnly) {
-          const introMatches = Array.from(partnerTextJoined.matchAll(/(?:の|、|\s|^)([一-龯]{2,6})(?:と申します|です)/g));
+          const introMatches = Array.from(partnerTextJoined.matchAll(/(?:の|、|\s|^)([一-龯]{2,6})(?:と申します|です|の方です)/g));
           const validIntro = introMatches.find(
-            m => m[1] && !this.isSelfSpeaker(m[1]) && !this.isNonPersonPhrase(m[1]) && !/^(はじめまして|本日|私|僕|代表|社長|会議|面談|大丈夫|そうなん)$/.test(m[1])
+            m => m[1] && !this.isSelfSpeaker(m[1]) && !this.isNonPersonPhrase(m[1]) && !/^(はじめまして|本日|私|僕|代表|社長|会議|面談|大丈夫|そうなん|最初|最後|自分|本当|全然|大体|一応|東京|大阪|京都|銀座|静岡|札幌)$/.test(m[1])
           );
-          if (validIntro) {
+          if (topAddressedKanji) {
+            realName = topAddressedKanji;
+          } else if (validIntro) {
             const raw = validIntro[1];
             realName = (raw.length === 4 || raw.length === 3) && !raw.includes(' ') ? `${raw.slice(0, 2)} ${raw.slice(2)}` : raw;
           } else if (externalSpeakers.length > 0) {
@@ -8062,7 +8240,7 @@ class DataStore {
         }
       }
 
-      // 2. 会社名・役職の抽出（Zoom話者ラベル「氏名/会社名」形式を最優先し、会話中に登場した第三者企業や「合同会社レベル」等を厳格に除外）
+      // 2. 会社名・役職の抽出（Zoom話者ラベル「氏名/会社名」「会社名_姓」形式を最優先し、会話中に登場した第三者企業や「合同会社レベル」等を厳格に除外）
       let speakerLabelCompany = '';
       for (const u of utterancesList) {
         if (!u.speaker || this.isSelfSpeaker(u.speaker)) continue;
@@ -8077,6 +8255,14 @@ class DataStore {
             !this.isNonPersonPhrase(candidateComp)
           ) {
             speakerLabelCompany = this.sanitizeCompanyName(candidateComp) || candidateComp;
+            break;
+          }
+        }
+        const underParts = u.speaker.split('_').map(s => s.trim()).filter(Boolean);
+        if (underParts.length >= 2 && /^[A-Za-z][A-Za-z0-9\-]{2,20}$/.test(underParts[0])) {
+          const candidateComp = underParts[0];
+          if (!/iPhone|iPad|Android|Zoom|User|Guest/i.test(candidateComp)) {
+            speakerLabelCompany = candidateComp;
             break;
           }
         }
@@ -8105,10 +8291,14 @@ class DataStore {
         title = '代表';
       }
 
-      // 3. BNIチャプター・カテゴリー（「違うチャプター」「同じチャプター」等の会話表現や「何何？カテゴリ？」等の疑問文断片を厳格に除外）
-      const genericChapReject = /^(?:うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自|僕の|私の|この|その|あの|どの|各|所属|今|次|複数|いろんな|色々|別|他|ある|某|全|新|旧|元|現)$/;
+      // 3. BNIチャプター・カテゴリー（会話中の友人チャプターや「違うチャプター」「ライバーじゃないんだけど」等の否定・会話表現を厳格に除外）
+      const genericChapReject = /^(?:うち以外|違う|ちがう|同じ|元の|前の|新しい|大きい|小さい|うちの|相手の|他の|別の|自|僕の|私の|この|その|あの|どの|各|所属|今|次|複数|いろんな|色々|別|他|ある|某|全|新|旧|元|現|だんずり|だんじり)$/;
       const chMatches = Array.from(rawInput.matchAll(/([^\s\n、。「」『』()（）]{2,14}?チャプター)/g));
+      let bestChapterScore = -1;
       for (const m of chMatches) {
+        const idx = m.index || 0;
+        const beforeCtx = rawInput.slice(Math.max(0, idx - 60), idx);
+        const afterCtx = rawInput.slice(idx + m[0].length, idx + m[0].length + 45);
         const rawCh = normalizeChapterKeyword(m[0]);
         const stripped = rawCh.replace(/^.*?(?:リージョン|セントラル|センタール)の?/, '');
         const candidateCh = stripped.length > 4 ? stripped : rawCh;
@@ -8118,14 +8308,24 @@ class DataStore {
           .filter(Boolean)
           .pop() || '';
         if (!bare || bare.length < 2 || genericChapReject.test(bare)) continue;
-        // 相手のチャプターとして公式BNIチャプター（音韻ファジー一致含む）に一致するものを最優先（ただしオーナー自身のだんじりチャプターは除外）
-        const resolvedOfficial = resolveOfficialBNIChapter(bare);
-        if (resolvedOfficial.chapter && !/だんじり/.test(resolvedOfficial.chapter.chapter_name)) {
-          bniChapter = resolvedOfficial.chapter.chapter_name;
-          break;
+        const resolvedOfficial = resolveOfficialBNIChapter(bare, `${beforeCtx} ${afterCtx}`);
+        const chapNameCandidate = resolvedOfficial.chapter
+          ? resolvedOfficial.chapter.chapter_name
+          : `${bare}チャプター`;
+        if (/だんじり|だんずり/.test(chapNameCandidate)) continue;
+
+        let score = resolvedOfficial.chapter ? 10 : 3;
+        // 友人・知人・第三者のチャプター言及は大幅減点
+        if (/友達|友人|さっき言った|彼[がはの]|彼女[がはの]|知り合い|聞いたことあります|聞いてることあります/.test(beforeCtx + afterCtx)) {
+          score -= 12;
         }
-        if (!bniChapter && !/だんじり/.test(bare)) {
-          bniChapter = `${bare}チャプター`;
+        // 本人の所属確認・自己紹介文脈は大幅加点
+        if (/所属されてる|所属して|自分のチャプター|僕のチャプター|私のチャプター|エムエスリージョン|MSリージョン|リージョン|カテゴリー[がは]/.test(beforeCtx + afterCtx)) {
+          score += 10;
+        }
+        if (score > bestChapterScore && score >= 0) {
+          bestChapterScore = score;
+          bniChapter = chapNameCandidate;
         }
       }
       const catMatch = rawInput.match(/カテゴリー?[はが:：]\s*([^\s\n、。「」『』()（）？?]{2,20})/);
@@ -8134,7 +8334,10 @@ class DataStore {
           .replace(/(?:っていう.*|という.*|って形.*|してるん.*|やってる.*|になってます|になります|です|でやっ.*|で入っ.*)$/, '')
           .replace(/で業務/, '・')
           .trim();
-        if (cleanedCat.length >= 2 && !/[？?]|何何|って形|してるん|やってる|ですかね|かなと/.test(cleanedCat)) {
+        if (
+          cleanedCat.length >= 2 &&
+          !/[？?]|何何|って形|してるん|やってる|ですかね|かなと|じゃない|ではない|なんだけど|んですけど|だけど|けど|ないん|ないです/.test(cleanedCat)
+        ) {
           bniCategory = cleanedCat;
         }
       }
@@ -8501,16 +8704,19 @@ class DataStore {
         const s = data.summary;
         const nowIso = new Date().toISOString();
         const ownerNameKey = (ownerProf.owner_name || '勝賀野').replace(/\s+/g, '');
+        const cleanedAiName = typeof s.realName === 'string'
+          ? s.realName.replace(/[\s　]*(?:様|さん|氏)+$/g, '').trim()
+          : '';
         if (
-          s.realName &&
-          s.realName.length >= 2 &&
-          !this.isNonPersonPhrase(s.realName) &&
-          !s.realName.replace(/\s+/g, '').includes(ownerNameKey)
+          cleanedAiName &&
+          cleanedAiName.length >= 2 &&
+          !this.isNonPersonPhrase(cleanedAiName) &&
+          !cleanedAiName.replace(/\s+/g, '').includes(ownerNameKey)
         ) {
-          person.display_name = s.realName;
+          person.display_name = cleanedAiName;
           person.is_name_verified = true;
           if (/全然大丈夫|相手未特定|面談のお相手|録音から自動解析/.test(meeting.title || '')) {
-            meeting.title = `${s.realName}様と${meeting.meeting_type === '1to1' ? '1to1面談' : '面談'}`;
+            meeting.title = `${cleanedAiName}様と${meeting.meeting_type === '1to1' ? '1to1面談' : '面談'}`;
           }
         }
         if (s.phoneticName) person.phonetic_name = s.phoneticName;
