@@ -4157,6 +4157,33 @@ class DataStore {
           });
           changed = true;
         }
+        // 川崎景様のBNI所属を大阪東リージョン「だんじりチャプター」（オーダースーツ）へ正規化（過去の誤紐付けシャングリラを排除）
+        this.deletedIds.add('bnim-1796370207993-jc18');
+        const prevKawBniLen = (this.state.bniMemberships || []).length;
+        this.state.bniMemberships = (this.state.bniMemberships || []).filter(
+          bm =>
+            !(
+              bm.person_id === kawasakiPerson!.id &&
+              (bm.id === 'bnim-1796370207993-jc18' || bm.chapter_id === 'chap-osaka-shangrila' || /シャングリラ/.test(bm.chapter_name || ''))
+            )
+        );
+        if ((this.state.bniMemberships || []).length !== prevKawBniLen) {
+          changed = true;
+        }
+        if (!(this.state.bniMemberships || []).some(bm => bm.person_id === kawasakiPerson!.id && bm.chapter_id === 'chap-osaka-danjiri')) {
+          this.state.bniMemberships.unshift({
+            id: 'bnim-kawasaki-danjiri',
+            tenant_id: 'tenant-001',
+            person_id: kawasakiPerson.id,
+            chapter_id: 'chap-osaka-danjiri',
+            chapter_name: 'だんじりチャプター',
+            region_name: '大阪東リージョン (Osaka East)',
+            category: 'オーダースーツ',
+            status: 'active',
+            joined_on: '2026-11-22',
+          });
+          changed = true;
+        }
         if (takanoPerson && !(this.state.businessOfferings || []).some(bo => bo.person_id === takanoPerson.id)) {
           this.state.businessOfferings.push({
             id: 'bo-takano-1',

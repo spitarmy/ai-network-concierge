@@ -31,6 +31,8 @@ const SAMPLE_IDS = new Set([
   // 2026/12/22 金井様（Trustile / IMPACTチャプター）の誤解析ID（カムイチャプター・ライバーじゃないんだけど）を永久遮断
   'bnim-1797922861707-n04g', 'bo-1797922861722-dx575',
   'fact-top-m-1797922861674-m24gk-1797922861752', 'fact-prom-m-1797922861674-m24gk-1797922861752',
+  // 川崎景様の旧誤紐付けシャングリラチャプターIDを永久遮断（正規はだんじりチャプター）
+  'bnim-1796370207993-jc18',
 ]);
 
 declare global {
@@ -551,6 +553,27 @@ function ensureCoreTenantsAndDeduplicate(state: any): any {
         target_clients: 'オーダースーツを仕立てたい経営者・ビジネスパーソン、オーダーメイド腕時計「アステラ」に関心のある顧客層、集客・人脈拡大を目指す飲食店オーナー',
         service_area: '大阪府・京都府・関西一円',
         is_active: true,
+      });
+    }
+    if (!Array.isArray(state.bniMemberships)) state.bniMemberships = [];
+    state.bniMemberships = state.bniMemberships.filter(
+      (bm: any) =>
+        !(
+          bm?.person_id === kawasakiPerson.id &&
+          (bm?.id === 'bnim-1796370207993-jc18' || bm?.chapter_id === 'chap-osaka-shangrila' || /シャングリラ/.test(bm?.chapter_name || ''))
+        )
+    );
+    if (!state.bniMemberships.some((bm: any) => bm?.person_id === kawasakiPerson.id && bm?.chapter_id === 'chap-osaka-danjiri')) {
+      state.bniMemberships.unshift({
+        id: 'bnim-kawasaki-danjiri',
+        tenant_id: 'tenant-001',
+        person_id: kawasakiPerson.id,
+        chapter_id: 'chap-osaka-danjiri',
+        chapter_name: 'だんじりチャプター',
+        region_name: '大阪東リージョン (Osaka East)',
+        category: 'オーダースーツ',
+        status: 'active',
+        joined_on: '2026-11-22',
       });
     }
     if (takanoPerson && !state.businessOfferings.some((bo: any) => bo?.person_id === takanoPerson.id)) {
