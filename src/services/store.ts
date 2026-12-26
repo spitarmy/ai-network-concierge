@@ -5240,6 +5240,105 @@ class DataStore {
           }
         }
       }
+
+      // 木村 直貴様（大阪北東リージョン・ナインダーツチャプター）および木原みどり様（大阪東リージョン・志チャプター）の誤紐付け「だんじりチャプター」を公式チャプターへ正規化
+      const kimuraNaoki = (this.state.persons || []).find(
+        p =>
+          p.tenant_id === 'tenant-001' &&
+          p.status !== 'deleted' &&
+          (p.id === 'p-1797310924285-6n9rb' || /木村\s*直貴/.test(p.display_name || ''))
+      );
+      if (kimuraNaoki) {
+        this.deletedIds.add('bnim-1797310937891-d5tl');
+        const prevLen = (this.state.bniMemberships || []).length;
+        this.state.bniMemberships = (this.state.bniMemberships || []).filter(
+          bm =>
+            !(
+              bm.person_id === kimuraNaoki.id &&
+              (bm.id === 'bnim-1797310937891-d5tl' || bm.chapter_id === 'chap-osaka-danjiri' || /だんじり/.test(bm.chapter_name || ''))
+            )
+        );
+        if ((this.state.bniMemberships || []).length !== prevLen) changed = true;
+        if (!(this.state.bniMemberships || []).some(bm => bm.person_id === kimuraNaoki.id && bm.chapter_id === 'chap-bni-301')) {
+          this.state.bniMemberships.unshift({
+            id: 'bnim-kimura-naoki-ninedarts',
+            tenant_id: 'tenant-001',
+            person_id: kimuraNaoki.id,
+            chapter_id: 'chap-bni-301',
+            chapter_name: 'ナインダーツチャプター',
+            region_name: '大阪北東リージョン (Osaka North East)',
+            category: '暗号資産・メタバース活用セミナー',
+            status: 'active',
+            joined_on: '2026-12-15',
+          });
+          changed = true;
+        }
+        if (kimuraNaoki.notes && /だんじりチャプター/.test(kimuraNaoki.notes)) {
+          kimuraNaoki.notes = kimuraNaoki.notes.replace(/だんじりチャプター/g, 'ナインダーツチャプター');
+          changed = true;
+        }
+        for (const m of this.state.meetings || []) {
+          if ((m.id === 'm-zoom-CHPIdy2sQr6pvAVXyo2CMg' || (m.participant_ids || []).includes(kimuraNaoki.id)) && m.title === '木村 直貴様と1to1面談') {
+            m.title = '木村 直貴様と1to1面談（大阪北東・ナインダーツチャプター / 暗号資産・メタバース・映画制作）';
+            changed = true;
+          }
+        }
+        for (const tr of this.state.transcripts || []) {
+          if (tr.meeting_id === 'm-zoom-CHPIdy2sQr6pvAVXyo2CMg' && tr.summary && /だんじりチャプター/.test(tr.summary)) {
+            tr.summary = tr.summary.replace(/だんじりチャプター/g, 'ナインダーツチャプター');
+            changed = true;
+          }
+        }
+      }
+
+      const kiharaMidori = (this.state.persons || []).find(
+        p =>
+          p.tenant_id === 'tenant-001' &&
+          p.status !== 'deleted' &&
+          (p.id === 'p-1796006865263-7h1ei' || /木原\s*みどり/.test(p.display_name || ''))
+      );
+      if (kiharaMidori) {
+        this.deletedIds.add('bnim-1796006882991-5fe2');
+        const prevLen = (this.state.bniMemberships || []).length;
+        this.state.bniMemberships = (this.state.bniMemberships || []).filter(
+          bm =>
+            !(
+              bm.person_id === kiharaMidori.id &&
+              (bm.id === 'bnim-1796006882991-5fe2' || bm.chapter_id === 'chap-osaka-danjiri' || /だんじり/.test(bm.chapter_name || ''))
+            )
+        );
+        if ((this.state.bniMemberships || []).length !== prevLen) changed = true;
+        if (!(this.state.bniMemberships || []).some(bm => bm.person_id === kiharaMidori.id && bm.chapter_id === 'chap-bni-364')) {
+          this.state.bniMemberships.unshift({
+            id: 'bnim-kihara-kokorozashi',
+            tenant_id: 'tenant-001',
+            person_id: kiharaMidori.id,
+            chapter_id: 'chap-bni-364',
+            chapter_name: '志チャプター',
+            region_name: '大阪東リージョン (Osaka East)',
+            category: 'ブランド品・ジュエリー買取',
+            status: 'active',
+            joined_on: '2026-11-30',
+          });
+          changed = true;
+        }
+        if (kiharaMidori.notes && /だんじりチャプター/.test(kiharaMidori.notes)) {
+          kiharaMidori.notes = kiharaMidori.notes.replace(/だんじりチャプター/g, '志チャプター');
+          changed = true;
+        }
+        for (const m of this.state.meetings || []) {
+          if ((m.id === 'm-1796006865271-i81xn' || (m.participant_ids || []).includes(kiharaMidori.id)) && m.title === '木原みどり様と1to1面談') {
+            m.title = '木原みどり様と1to1面談（大阪東・志チャプター / 買取大吉・ブランド品ジュエリー買取）';
+            changed = true;
+          }
+        }
+        for (const tr of this.state.transcripts || []) {
+          if (tr.meeting_id === 'm-1796006865271-i81xn' && tr.summary && /だんじりチャプター/.test(tr.summary)) {
+            tr.summary = tr.summary.replace(/だんじりチャプター/g, '志チャプター');
+            changed = true;
+          }
+        }
+      }
     }
 
     // 1.8 全テナント共通ガード：万が一「全然大丈夫」等の非人名フレーズが人物名や会議名に残っていた場合は即座に文字起こし話者または要約内の実名へ自動修復

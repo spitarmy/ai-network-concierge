@@ -60,6 +60,7 @@ const CHAPTER_ALIAS_REPLACEMENTS: Array<[RegExp, string]> = [
   [/ウィービリーブ/g, 'We Believe'],
   [/ディライト|リライト/g, 'ディライト'],
   [/満腹/g, '満福'],
+  [/こころざし/g, '志'],
   [/ラインダース|マインダーズ|ライナッツ|ナインダーズ/g, 'ナインダーツ'],
   [/ダンジリ|ダンジェリ|ランジニ/g, 'だんじり'],
 ];
@@ -292,8 +293,27 @@ export function resolveOfficialBNIChapter(
     };
   }
 
-  // 2. 公式401チャプターとの部分一致・完全一致（長いチャプター名を優先）
+  // 2. 公式401チャプターとの完全一致・部分一致（1文字漢字チャプター「志チャプター」等の完全一致も確実に拾い、長いチャプター名を優先）
   const normalizedLower = normalizedRaw.toLowerCase();
+  const normalizedBareLower = normalizedLower.replace(/チャプター$/i, '').trim();
+  const exactBareMatches = PRECOMPUTED_CHAPTER_INDEX.filter(
+    item =>
+      item.bareLower === normalizedBareLower ||
+      normalizedLower === item.chapter.chapter_name.toLowerCase() ||
+      (item.bare.length === 1 && normalizedLower.includes(`${item.bareLower}チャプター`))
+  );
+  if (exactBareMatches.length > 0) {
+    const pick =
+      (hintedReg ? exactBareMatches.find(c => c.chapter.region_id === hintedReg.id) : undefined) ||
+      exactBareMatches[0];
+    return {
+      chapter: pick.chapter,
+      region: pick.region || hintedReg,
+      normalizedRaw,
+      matchMethod: 'exact',
+    };
+  }
+
   const sortedByLen = [...PRECOMPUTED_CHAPTER_INDEX].sort((a, b) => b.bare.length - a.bare.length);
   const substringCandidates = sortedByLen.filter(
     item => item.bare.length >= 2 && normalizedLower.includes(item.bareLower)

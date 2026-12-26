@@ -1024,6 +1024,15 @@ describe('辻 晃典様・木村 尚史様 1to1面談実績およびZoom自動�
     const r4 = resolveOfficialBNIChapter('サンダーボルト');
     expect(r4.chapter?.chapter_name).toBe('ThunderVoltチャプター');
 
+    const r5 = resolveOfficialBNIChapter('志チャプター');
+    expect(r5.chapter?.id).toBe('chap-bni-364');
+    expect(r5.chapter?.chapter_name).toBe('志チャプター');
+    expect(r5.region?.region_name).toBe('大阪東リージョン (Osaka East)');
+
+    const r6 = resolveOfficialBNIChapter('ナインダーツチャプター');
+    expect(r6.chapter?.id).toBe('chap-bni-301');
+    expect(r6.region?.region_name).toBe('大阪北東リージョン (Osaka North East)');
+
     // 文字起こし全文から事前ヒントが自動抽出されること
     const hints = detectOfficialBNIChapterHintsFromText('住んでるのは名古屋なんですけど、チャプターはティフォーネットに入ってます。');
     expect(hints.some(h => h.includes('Tifonetチャプター'))).toBe(true);
