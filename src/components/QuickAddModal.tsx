@@ -261,9 +261,11 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fadeIn">
       <div className="w-full max-w-lg bg-apple-card dark:bg-apple-darkCard rounded-3xl border border-apple-border dark:border-apple-darkBorder shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* モーダルヘッダー */}
-        <div className="flex items-center justify-between p-4 border-b border-apple-border dark:border-apple-darkBorder">
+        <div className="flex items-center justify-between p-4 border-b border-apple-border dark:border-apple-darkBorder shrink-0">
           <div className="flex items-center space-x-2">
-            <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">クイック追加</h2>
+            <h2 className="text-base font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
+              {previewDraft ? '保存前の3秒確認' : 'クイック追加'}
+            </h2>
           </div>
           <button
             onClick={onClose}
@@ -273,8 +275,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           </button>
         </div>
 
-        {/* タブバー */}
-        <div className="flex border-b border-apple-border dark:border-apple-darkBorder p-1.5 bg-neutral-100/50 dark:bg-neutral-800/40 text-xs">
+        {/* タブバー（確認カード表示中は非表示にしてスマホ視認性を最大化） */}
+        {!previewDraft && (
+        <div className="flex border-b border-apple-border dark:border-apple-darkBorder p-1.5 bg-neutral-100/50 dark:bg-neutral-800/40 text-xs shrink-0">
           <button
             onClick={() => setActiveTab('voice')}
             className={`flex-1 py-2 rounded-xl flex items-center justify-center space-x-1.5 font-medium transition-all ${
@@ -312,6 +315,7 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
             <span>人物を追加</span>
           </button>
         </div>
+        )}
 
         {/* タブコンテンツ */}
         <div className="p-5 overflow-y-auto space-y-4 flex-1">

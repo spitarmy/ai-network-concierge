@@ -149,17 +149,17 @@ export const MeetingPreviewConfirmCard: React.FC<MeetingPreviewConfirmCardProps>
 
       {/* 3. BNIチャプター（全国401公式検索） & カテゴリー */}
       <div className="space-y-2.5 p-3.5 rounded-2xl bg-neutral-50/90 dark:bg-neutral-900/60 border border-apple-border dark:border-apple-darkBorder text-xs">
-        <div className="flex items-center justify-between">
-          <label className="flex items-center space-x-1.5 font-bold text-neutral-700 dark:text-neutral-200">
-            <Award className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-            <span>BNI所属チャプター（全国401公式リスト）</span>
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex items-center space-x-1.5 font-bold text-neutral-700 dark:text-neutral-200 min-w-0">
+            <Award className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
+            <span className="truncate">BNIチャプター（401公式）</span>
           </label>
           {needsChapterAttention ? (
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 font-bold">
-              会話内で未確定・ここから選択可
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 font-bold whitespace-nowrap shrink-0">
+              未確定・選択可
             </span>
           ) : (
-            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-semibold">
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 font-semibold whitespace-nowrap shrink-0">
               公式照合済み
             </span>
           )}
