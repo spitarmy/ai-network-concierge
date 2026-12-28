@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Mic, Upload, FileText, Sparkles, Link2, Loader2, CheckCircle2, Clock, Square } from 'lucide-react';
-import { store } from '../services/store';
+import { store, MeetingPreviewDraft } from '../services/store';
 import {
   transcribeAudioWithGemini,
   getStoredGeminiApiKey,
 } from '../services/geminiAudioTranscribe';
+import { MeetingPreviewConfirmCard } from './MeetingPreviewConfirmCard';
 
 interface MeetingRecordingModalProps {
   isOpen: boolean;
@@ -23,6 +24,9 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
   const [zoomRecordingUrl, setZoomRecordingUrl] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [transcriptText, setTranscriptText] = useState('');
+  const [preContextNote, setPreContextNote] = useState('');
+  const [previewDraft, setPreviewDraft] = useState<MeetingPreviewDraft | null>(null);
+  const [isCommittingDraft, setIsCommittingDraft] = useState(false);
   const [fileName, setFileName] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
@@ -173,7 +177,7 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
       return;
     }
 
-    // 3. テキスト・文字起こし直接貼り付け
+    // 3. テキスト・文字起こし直接貼り付け（AIファースト・3秒確認カード方式）
     if (activeTab === 'text') {
       if (!transcriptText.trim()) {
         alert('面談の文字起こしまたは会話内容を入力してください。');
@@ -182,30 +186,31 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
 
       setIsProcessing(true);
       setProcessStep(1);
-      setStatusMessage('AIがビジネス文脈と相関図・お礼状を構造化要約中...');
+      setStatusMessage('AIがビジネス文脈・401公式チャプター・証拠チェックを実行中...');
 
-      setTimeout(async () => {
-        try {
-          const res = store.processMeetingRecordingAndAutoRegister(meetingId, transcriptText.trim());
-          setProcessStep(2);
-          await Promise.race([
-            store.refineMeetingSummaryWithAI(res.meeting.id, transcriptText.trim()),
-            new Promise(resolve => setTimeout(resolve, 60000)),
-          ]);
-          setProcessStep(3);
-          await store.pushStateToCloud().catch(() => {});
-          setProcessStep(4);
-          setIsProcessing(false);
-          setProcessStep(0);
-          onSuccess(res.meeting.id);
-          onClose();
-        } catch (e: any) {
-          setIsProcessing(false);
-          setProcessStep(0);
-          setStatusMessage('');
-          alert(e.message || '解析中にエラーが発生しました');
-        }
-      }, 300);
+      try {
+        setProcessStep(2);
+        const draft = await Promise.race([
+          store.previewMeetingFromTranscript(transcriptText.trim(), {
+            meetingId,
+            personId: firstPid,
+            preContextNote: preContextNote.trim() || undefined,
+            meetingType: meeting?.meeting_type || '1to1',
+          }),
+          new Promise<MeetingPreviewDraft>((_, reject) =>
+            setTimeout(() => reject(new Error('AI解析がタイムアウトしました。再度お試しください。')), 60000)
+          ),
+        ]);
+        setProcessStep(4);
+        setIsProcessing(false);
+        setProcessStep(0);
+        setPreviewDraft(draft);
+      } catch (e: any) {
+        setIsProcessing(false);
+        setProcessStep(0);
+        setStatusMessage('');
+        alert(e?.message || '解析中にエラーが発生しました');
+      }
     }
   };
 
@@ -245,6 +250,32 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
 
         {/* タブ選択（利用者は設定不要・完全SaaS仕様） */}
         <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+          {previewDraft ? (
+            <MeetingPreviewConfirmCard
+              draft={previewDraft}
+              onChange={setPreviewDraft}
+              isCommitting={isCommittingDraft}
+              onBack={() => setPreviewDraft(null)}
+              onConfirm={async () => {
+                if (!previewDraft || isCommittingDraft) return;
+                setIsCommittingDraft(true);
+                try {
+                  const committed = store.commitMeetingPreviewDraft(previewDraft);
+                  await store.pushStateToCloud().catch(() => {});
+                  setIsCommittingDraft(false);
+                  setPreviewDraft(null);
+                  setTranscriptText('');
+                  setPreContextNote('');
+                  onSuccess(committed.meeting.id);
+                  onClose();
+                } catch (err: any) {
+                  setIsCommittingDraft(false);
+                  alert(err?.message || '保存中にエラーが発生しました');
+                }
+              }}
+            />
+          ) : (
+            <>
           <div className="flex p-1 rounded-2xl bg-neutral-100 dark:bg-neutral-800 border border-apple-border dark:border-apple-darkBorder">
             <button
               type="button"
@@ -363,7 +394,20 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
           {activeTab === 'text' && (
             <div className="space-y-2.5">
               <div className="p-3 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800/60 text-[11px] text-purple-900 dark:text-purple-200 leading-relaxed">
-                <strong>⚡ スマホ・Zoom無料版ともに最推奨：</strong>文字起こしや会話メモをコピペするだけで、<strong>データ通信量・バッテリー消費ゼロ</strong>で3〜5秒で書き言葉のビジネス要約とお礼LINE文を生成します。
+                <strong>⚡ スマホ・Zoom無料版ともに最推奨：</strong>文字起こしをコピペしてAI解析すると、<strong>保存前に3秒確認カード</strong>が表示され、チャプターや氏名の誤登録を未然に防ぎます。
+              </div>
+              <div className="space-y-1">
+                <label className="block text-neutral-600 dark:text-neutral-300 text-[11px] font-bold">
+                  📝 事前メモ・LINE紹介文（任意・会話に出ないチャプターや漢字氏名を補足）
+                </label>
+                <input
+                  type="text"
+                  value={preContextNote}
+                  disabled={isProcessing}
+                  onChange={(e) => setPreContextNote(e.target.value)}
+                  placeholder="例：名古屋 ティフォーネットチャプター 岡本亜実様"
+                  className="w-full px-3 py-2 min-h-[44px] rounded-xl bg-neutral-50 dark:bg-neutral-900 border border-apple-border dark:border-apple-darkBorder text-[#1D1D1F] dark:text-[#F5F5F7] text-xs focus:outline-none focus:ring-1 focus:ring-purple-500 disabled:opacity-60"
+                />
               </div>
               <div className="flex items-center justify-between">
                 <label className="block text-neutral-700 dark:text-neutral-200 font-bold">
@@ -472,9 +516,12 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
               </p>
             </div>
           )}
+            </>
+          )}
         </div>
 
-        {/* フッター */}
+        {/* フッター（プレビュー確認中はカード内のフッターを使用） */}
+        {!previewDraft && (
         <div className="p-4 sm:p-5 border-t border-apple-border dark:border-apple-darkBorder flex items-center justify-end space-x-2.5">
           <button
             type="button"
@@ -502,11 +549,12 @@ export const MeetingRecordingModal: React.FC<MeetingRecordingModalProps> = ({
             ) : (
               <>
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>AI解析・カルテとお礼文を生成</span>
+                <span>{activeTab === 'text' ? 'AIで解析して確認カードを表示' : 'AI解析・カルテとお礼文を生成'}</span>
               </>
             )}
           </button>
         </div>
+        )}
       </div>
     </div>
   );

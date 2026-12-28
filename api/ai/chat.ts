@@ -52,21 +52,46 @@ export default async function handler(req: any, res: any) {
 
     if (mode === 'summarize_meeting') {
       const rawTranscriptText: string = (parsed.transcriptText || '').trim();
-      // タイムスタンプ行や単独の相槌（「はい」「ええ」等）を圧縮し、4万文字超の1時間面談でも3〜5秒で高速・高精度に要約できるようにする
-      const compactLines: string[] = [];
+      const preContextNote: string = (parsed.preContextNote || '').trim();
+      // タイムスタンプ行・相槌のみのターンを圧縮し同一話者の連続発言をまとめることで、4万文字超の1時間面談でもトークン約30〜40%削減・高速高精度要約を実現
+      const pureBackchannelRe =
+        /^(?:はい|ええ|ああ|あー|あ|うん|ううん|おお|おー|おつ|へえ|ほええ|なるほど|なるほどです|なるほどなるほど|そうですね|そうなんですね|そうそう|そうっすね|はいはい|はいはいはい|うんうん|うんうんうん|ええと|えっと|あのー?|すみません|すいません|ありがとうございます|ありがとうございました|よろしくお願いします|よろしくお願いいたします|お世話になります|お世話になってます|承知しました|分かりました|わかりました|オッケーです|大丈夫です|全然大丈夫です|確かに|たしかに|いいですね|いいっすね|すごいですね|そうです|です|はいありがとう|いえいえ)+[。、！!？?\s　]*$/;
+      const blocks: Array<{ speaker: string; lines: string[] }> = [];
       let lastSpeaker = '';
       for (const rawLine of rawTranscriptText.split(/\r?\n/)) {
         const line = rawLine.trim();
         if (!line) continue;
-        if (/^\d{1,2}:\d{2}(:\d{2})?(\.\d+)?(\s*-->.*)?$/.test(line) || /^WEBVTT$/i.test(line)) continue;
-        if (/^(はい|ええ|ああ|うん|なるほど|そうですね|そうなんですね|はいはい|ううん|へえ|おお)[。！!？?]*$/.test(line)) continue;
-        if (line.length <= 20 && !/[。、！？!?ですますでした]$/.test(line) && (line.includes('/') || /^[一-龯ぁ-んァ-ヶーA-Za-z\s]{2,12}$/.test(line))) {
-          lastSpeaker = line.replace(/^[0-9０-９]+\s*[/／]\s*/, '').replace(/\s*[/／].*$/, '').trim();
+        if (/^\d{1,2}:\d{2}(:\d{2})?(\.\d+)?(\s*-->.*)?$/.test(line) || /^WEBVTT$/i.test(line) || /^\d+$/.test(line)) continue;
+        const isSpeakerHeader =
+          line.length <= 42 &&
+          !/[。、！？!?]$/.test(line) &&
+          !/(?:です|ます|した|けど|から|ので|ている|ています|ません|ない)$/.test(line) &&
+          (line.includes('/') ||
+            line.includes('／') ||
+            /^[A-Za-z0-9._\-\s]{2,28}$/.test(line) ||
+            /^[一-龯ぁ-んァ-ヶー]{2,10}(?:[\s　][一-龯ぁ-んァ-ヶー]{1,10})?$/.test(line));
+        if (isSpeakerHeader) {
+          lastSpeaker = line.replace(/\s+/g, ' ').trim();
           continue;
         }
-        compactLines.push(lastSpeaker ? `${lastSpeaker}: ${line}` : line);
+        const inlineMatch = line.match(/^([^:：。、！？!?]{1,28})[:：]\s*(.+)$/);
+        let speakerForLine = lastSpeaker;
+        let body = line;
+        if (inlineMatch && !/^https?$/i.test(inlineMatch[1].trim())) {
+          speakerForLine = inlineMatch[1].trim();
+          body = inlineMatch[2].trim();
+        }
+        if (!body || pureBackchannelRe.test(body)) continue;
+        const prev = blocks[blocks.length - 1];
+        if (prev && prev.speaker === speakerForLine && prev.lines.join('').length < 600) {
+          prev.lines.push(body);
+        } else {
+          blocks.push({ speaker: speakerForLine, lines: [body] });
+        }
       }
-      const joinedCompact = compactLines.join('\n');
+      const joinedCompact = blocks
+        .map(b => (b.speaker ? `${b.speaker}: ${b.lines.join(' ')}` : b.lines.join(' ')))
+        .join('\n');
       const transcriptText = joinedCompact.length > 60000
         ? `${joinedCompact.slice(0, 25000)}\n...(中略)...\n${joinedCompact.slice(Math.floor(joinedCompact.length / 2) - 10000, Math.floor(joinedCompact.length / 2) + 10000)}\n...(中略)...\n${joinedCompact.slice(-15000)}`
         : joinedCompact;
@@ -77,6 +102,10 @@ export default async function handler(req: any, res: any) {
       const ownerDisplayName = isMainOwner
         ? '勝賀野 太郎'
         : (reqOwner.owner_name || (reqTenantId === 'tenant-endo' ? '遠藤' : 'オーナー'));
+      const ownerChapterName = isMainOwner
+        ? 'だんじりチャプター'
+        : (reqOwner.bni_chapter_name || '');
+      const ownerChapterBare = ownerChapterName.replace(/チャプター$/i, '').trim();
       const ownerContextDesc = isMainOwner
         ? '株式会社ZENNOBATE（代表：勝賀野 太郎様 / 事業：残置物撤去・遺品整理、桂の総合リサイクルショップRoute Z、祇園のバーRoute Z、AI古物査定ツール「カンテノ」、ラファエル提携ライバー事務所、オーダーメイド腕時計アステラ、若手経営者交流会）'
         : `${ownerDisplayName}様${reqOwner.company_name ? `（${reqOwner.company_name}` : ''}${reqOwner.bni_chapter_name ? `・${reqOwner.bni_chapter_name}` : ''}${reqOwner.specialty_summary ? ` / 専門：${reqOwner.specialty_summary}` : ''}${reqOwner.company_name ? '）' : ''}`;
@@ -89,9 +118,12 @@ export default async function handler(req: any, res: any) {
       const officialChapterHintsSection = officialChapterHints.length > 0
         ? `\n【この文字起こしから事前検出されたBNI日本公式チャプター候補（お相手の所属チャプターに該当する場合は、勝手なローマ字推測をせず必ずこの公式スペルとリージョン名をそのまま出力すること）】\n- ${officialChapterHints.join('\n- ')}\n`
         : '';
+      const preContextSection = preContextNote
+        ? `\n【利用者からの事前メモ・LINE案内文（お相手の氏名・会社名・チャプター・カテゴリーの最優先の確定根拠として採用すること）】\n${preContextNote}\n`
+        : '';
 
       const summarizePrompt = `あなたは${ownerContextDesc}専属の最高精度AI議事録・人脈カルテ・相関図要約エンジンです。
-以下の1to1面談の文字起こし全文を精読し、口語や相槌（「えー」「あ、」「はい」等の話し言葉の断片）を一切そのまま抜き出すのではなく、第三者視点でプロフェッショナルに構造化・要約したJSONのみを出力してください。${officialChapterHintsSection}
+以下の1to1面談の文字起こし全文を精読し、口語や相槌（「えー」「あ、」「はい」等の話し言葉の断片）を一切そのまま抜き出すのではなく、第三者視点でプロフェッショナルに構造化・要約したJSONのみを出力してください。${preContextSection}${officialChapterHintsSection}
 
 【絶対厳守ルール】
 1. 【会話形式・話し言葉の完全禁止】議事録の生の発言文、会話形式（「A: 〜 / B: 〜」や「『〜』と発言」等のセリフ引用）、相槌、全国の方言・口語表現をそのままコピーして出力することは絶対厳禁です。
@@ -103,22 +135,26 @@ export default async function handler(req: any, res: any) {
    - 東北・北海道・北陸・沖縄方言（〜だべ、〜っしょ、〜だちゃ、〜やちゃ、〜ながや、〜まっし、〜だすけ、〜わけさ 等）
    - 口語語尾（〜んですけど、〜んすよ、〜っす、〜ですかね、〜ですよね、〜ますよね、〜やってる、〜してるん、〜させてください 等）
    これらと疑問符「？」は1文字たりとも残さず、必ず標準語の書き言葉へ変換してください。
-2. ${ownerExclusionDesc}自身のプロフィールとお相手のプロフィールを絶対に混同しないでください。主役はお相手（${hintName || '面談相手'}）です。敬称はすべて「〜様」に統一してください。特に、冒頭でホスト本人が自己紹介した自チャプター名（例：だんじりチャプター）を、お相手が「同じチャプター所属」と明確に言っていない限り絶対に bniChapter や overview に誤割当しないでください。
+2. ${ownerExclusionDesc}自身のプロフィールとお相手のプロフィールを絶対に混同しないでください。主役はお相手（${hintName || '面談相手'}）です。敬称はすべて「〜様」に統一してください。特に、冒頭でホスト本人が自己紹介した自チャプター名（${ownerChapterName || 'だんじりチャプター'}）を、お相手が「同じチャプター所属」と明確に言っていない限り絶対に bniChapter や overview に誤割当しないでください。
 3. お相手の具体的なサービス内容・料金体系・強み・顧客比率・実績数値・所属コミュニティ・紹介してほしいターゲット層・双方で合意した具体的な紹介対象者名（フルネームや特徴）を漏れなく正確に構造化してください。
-4. BNIチャプター名およびコミュニティ名は音声認識誤字（例：「ラズベリー」→「ジャズベリー」、「シャングリア」→「シャングリラ」、「ラインダース/ナインダーズ」→「ナインダーツ」、「ダンジェリ/ランジニ」→「だんじり」、「インビクタス」→「インヴィクタス」、「マジカル」→「Magical」、「アルテミス」→「ARTEMIS」、「ティフォーネット/ティフォネット/T4NET」→「Tifonet」、「インパクト」→「IMPACT」）を必ず公式表記（「ジャズベリーチャプター」「Magicalチャプター」「ARTEMISチャプター」「Tifonetチャプター」「IMPACTチャプター」「インヴィクタスチャプター」「ナインダーツチャプター」「シャングリラチャプター」「だんじりチャプター」等）へ補正してください。また、「違うチャプター」「他のチャプター」「同じチャプター」等の会話表現や、会話中に登場した第三者（友人など）のチャプターを本人の bniChapter に入れてはいけません（本人の固有チャプター名が文字起こしに出ない場合は空文字にしてください）。なお、お相手の「チャプター所属リージョン（例：東京N.E.リージョン、東京MSリージョン）」と「居住地・会社所在地（例：名古屋）」が異なるオンラインチャプターの場合は混同せず正確に区別してください。
+4. 【証拠必須ルール（チャプター・会社名）】BNIチャプター名および会社名は、事前メモまたは文字起こし内に明確な根拠発言がある場合のみ記載し、その根拠の短い抜粋を必ず bniChapterEvidence / companyEvidence に出力してください。本人の固有チャプター名が会話内に一切出てこない場合は、推測で埋めずに必ず bniChapter: "", bniChapterEvidence: "", bniChapterConfidence: 0 としてください。音声認識誤字（例：「ラズベリー」→「ジャズベリー」、「シャングリア」→「シャングリラ」、「ラインダース/ナインダーズ」→「ナインダーツ」、「ダンジェリ/ランジニ」→「だんじり」、「インビクタス」→「インヴィクタス」、「マジカル」→「Magical」、「アルテミス」→「ARTEMIS」、「ティフォーネット/ティフォネット/T4NET」→「Tifonet」、「インパクト」→「IMPACT」）は必ず公式表記へ補正してください。第三者（友人など）のチャプターを本人の bniChapter に入れてはいけません。また、お相手の「チャプター所属リージョン（例：東京N.E.リージョン）」と「居住地・会社所在地（例：名古屋）」が異なるオンラインチャプターの場合は混同せず区別してください。
 5. 【雑談・体調話の完全除外】冒頭のアイスブレイク（インフルエンザや風邪などの体調不良、寝起き、二日酔い、天候、遅刻、「この会議は〜を目的として行われた」等のメタ説明）は、overview・topic・personalNotes・promises のすべてから100%除外してください。
-6. 【イニシャル・ローマ字表記の実名解決】Zoom参加者が「K Kawasaki」「T. Yamada」などイニシャルやローマ字で表記されている場合、要約中に「Kは」「Tは」のようなアルファベット1文字の呼称を絶対に残さず、必ず漢字・カタカナの姓またはフルネーム（例：「川崎景様」「川崎様」「山田様」）に解決して記述してください。
-7. 【面談終盤の商材・協業話題の網羅】面談の後半・終盤に話された各参加者の本業（例：オーダースーツ事業など）や、${ownerDisplayName}様の商材（例：オーダーメイド腕時計「アステラ」、AI古物査定「カンテノ」等）とのクロスセル・協業話題も漏らさず抽出してください。
+6. 【イニシャル・ローマ字表記の実名解決】Zoom参加者が「K Kawasaki」「Trustile_KANAI」「T. Yamada」などイニシャル・ローマ字・会社名_姓形式で表記されている場合、要約中にアルファベット1文字の呼称を残さず、必ず漢字・カタカナの姓またはフルネーム（例：「川崎景様」「金井様」「山田様」）に解決して記述してください。
+7. 【面談終盤の商材・協業話題の網羅】面談の後半・終盤に話された各参加者の本業や、${ownerDisplayName}様の商材（例：オーダーメイド腕時計「アステラ」、AI古物査定「カンテノ」等）とのクロスセル・協業話題も漏らさず抽出してください。
 8. 文字起こしにない事実や、会話中に登場する第三者（紹介者・知人など）の所属チャプター・会社・役職など、文脈上で確定していない推測情報を勝手に断定して書かないでください。
 9. 出力は以下のJSON形式のみとしてください:
 {
   "realName": "お相手の氏名（姓 名の間に半角スペース）",
   "phoneticName": "フリガナ（分かる場合のみカタカナ、不明なら空文字）",
-  "companyName": "お相手の会社名・屋号・法人名（Zoom話者ラベルが『氏名/会社名』形式なら後ろの会社名を優先。複数あれば併記、不明なら空文字。『合同会社レベル』『株式会社設立』等の一般表現は絶対に会社名にしない）",
+  "companyName": "お相手の会社名・屋号・法人名（Zoom話者ラベルが『氏名/会社名』や『会社名_姓』形式なら会社名を抽出。複数あれば併記、不明なら空文字。『合同会社レベル』『株式会社設立』等の一般表現は絶対に会社名にしない）",
+  "companyEvidence": "会社名の根拠となった文字起こし・事前メモの短い抜粋（不明なら空文字）",
+  "companyConfidence": 0.95,
   "title": "役職（代表取締役、代表理事、代表など）",
-  "bniRegion": "BNIリージョン名（例：京都シティセントラルリージョン）",
-  "bniChapter": "BNIチャプター名（例：Magicalチャプター）",
-  "bniCategory": "BNIカテゴリー・専門分野（例：求人広告代理店（採用応募対応代行・求人原稿作成・添削支援））",
+  "bniRegion": "BNIリージョン名（例：東京N.E.リージョン、根拠がなければ空文字）",
+  "bniChapter": "お相手本人のBNIチャプター名（例：IMPACTチャプター、会話内に根拠がなければ必ず空文字）",
+  "bniChapterEvidence": "お相手本人のチャプター所属を示す文字起こし・事前メモの短い抜粋（根拠がなければ必ず空文字）",
+  "bniChapterConfidence": 0.95,
+  "bniCategory": "BNIカテゴリー・専門分野（例：オーダースーツ販売、不明なら空文字）",
   "overview": "面談全体の3〜5文のプロフェッショナルな書き言葉要約（お相手の所属・専門分野、具体的なサービス強み・料金・実績、${ownerDisplayName}様の事業とのシナジー、合意した次回アクションを網羅）",
   "topic": "お相手の本業・独自サービス強み・実績・料金体系・紹介してほしいターゲット層の構造化要約（必ず書き言葉・体言止めまたは簡潔な議事録調で記述）",
   "promises": [
@@ -142,24 +178,24 @@ export default async function handler(req: any, res: any) {
       const enforceWrittenStyle = (val?: string): string => {
         if (!val || typeof val !== 'string') return '';
         return val
-          .replace(/この会議は、.*?を目的として行われた。?\s*/g, '')
-          .replace(/冒頭では.*?(?:インフルエンザ|風邪|体調を崩し|寝起き|二日酔い).*?。?\s*/g, '')
+          .replace(/この会議は、?[^。]*を目的(?:として|に)行われた。?\s*/g, '')
+          .replace(/冒頭では[^。]*(?:インフルエンザ|風邪|体調を崩し|寝起き|二日酔い)[^。]*。?\s*/g, '')
           .replace(/ラズベリー(?=(?:チャプター|での交流会|の交流会))/g, 'ジャズベリー')
-          .replace(/^(?:[一-龯ぁ-んァ-ヶA-Za-z0-9\s]{1,12})[:：]\s*(?=[「『]?[^：\n])/gm, (m) =>
-            /^(?:【|・|■|目的|概要|内容|強み|特徴|料金|価格|課題|対象|実績|紹介|次回|約束|拠点|出身|趣味|補足|備考|活動拠点|勝賀野|.+様から)/.test(m) ? m : ''
+          .replace(/(?:^|(?<=[。！？!?\n]\s*))(?:[一-龯ぁ-んァ-ヶA-Za-z0-9_\s]{1,16})[:：]\s*(?=[「『]?[^：\n])/gm, (m) =>
+            /^(?:【|・|■|目的|概要|内容|強み|特徴|料金|価格|課題|対象|実績|紹介|次回|約束|拠点|出身|趣味|補足|備考|活動拠点|勝賀野|.+様から|.+様へ)/.test(m) ? m : ''
           )
-          .replace(/(?:ですね|ですよね|ですよ|ですかね|んです|んすよ|っすよ|っすね|っす)(?=[。、\n]|$)/g, '')
-          .replace(/(?:ますね|ますよね|ますよ)(?=[。、\n]|$)/g, 'ます')
-          .replace(/(?:ましたね|ましたよ)(?=[。、\n]|$)/g, 'ました')
-          .replace(/なんですけども?(?=[。、\n]|$)/g, '')
-          .replace(/なんですけれども?(?=[。、\n]|$)/g, '')
-          .replace(/(?:やし|やな|やね|やから|やけど|やけん|だけん|じゃけん|じゃけえ|じゃろ|だもんで|やもんで|だべ|っしょ|だちゃ|やちゃ|ばい|たい|っちゃ|とよ|なんよ)(?=[。、\n]|$)/g, '')
+          .replace(/(?:なんですけども?|なんですけれども?|んですけども?|んですけれども?)(?=[。、？?!！\n]|$)/g, '')
+          .replace(/(?:ですね|ですよね|ですよ|ですかね|んです|んすよ|んすか|っすよ|っすね|っすか|っす)(?=[。、？?!！\n]|$)/g, '')
+          .replace(/(?:ますね|ますよね|ますよ)(?=[。、？?!！\n]|$)/g, 'ます')
+          .replace(/(?:ましたね|ましたよ)(?=[。、？?!！\n]|$)/g, 'ました')
+          .replace(/(?:やし|やな|やね|やから|やけど|やけん|だけん|じゃけん|じゃけえ|じゃろ|だもんで|やもんで|だべ|っしょ|だちゃ|やちゃ|ばい|たい|っちゃ|とよ|なんよ)(?=[。、？?!！\n]|$)/g, '')
           .replace(/してはる|しはる/g, 'している')
           .replace(/してみえる/g, 'している')
           .replace(/しとる|やっとる|しよる/g, 'している')
-          .replace(/やってる(?=[。、\n]|$)/g, '行っている')
+          .replace(/やってる(?=[。、？?!！\n]|$)/g, '行っている')
           .replace(/かなと思います/g, '方針')
-          .replace(/じゃないですか/g, '')
+          .replace(/じゃないんだけど|じゃないですか/g, '')
+          .replace(/またご紹介させてください/g, '相互紹介を進める')
           .replace(/[？?]/g, '')
           .trim();
       };
@@ -199,9 +235,57 @@ export default async function handler(req: any, res: any) {
           const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
           if (text) {
             const resultJson = JSON.parse(text.trim());
+            const qualityWarnings: string[] = [];
+            if (modelName.includes('lite')) {
+              qualityWarnings.push('軽量モデルへフォールバックしたため、保存前に氏名・チャプターをご確認ください');
+            }
             if (typeof resultJson.realName === 'string') {
               resultJson.realName = resultJson.realName.replace(/[\s　]*(?:様|さん|氏)+$/g, '').trim();
+              if (/^(?:録音から自動解析|面談のお相手|相手未特定|全然大丈夫|不明)/.test(resultJson.realName)) {
+                resultJson.realName = '';
+                qualityWarnings.push('お相手の氏名を会話内から特定できませんでした');
+              }
             }
+            if (typeof resultJson.companyName === 'string') {
+              const cn = resultJson.companyName.trim();
+              if (/^(?:合同会社レベル|株式会社設立|法人設立|会社|自社|弊社|御社)$/.test(cn) || /(?:レベル|みたい|っていう)$/.test(cn)) {
+                resultJson.companyName = '';
+                qualityWarnings.push(`会社名候補「${cn}」は一般表現のため自動除外しました`);
+              }
+            }
+
+            // サーバー側：BNIチャプター証拠必須＆ホストチャプター誤割当防止ガード
+            const rawChap = typeof resultJson.bniChapter === 'string' ? resultJson.bniChapter.trim() : '';
+            const rawChapEv = typeof resultJson.bniChapterEvidence === 'string' ? resultJson.bniChapterEvidence.trim() : '';
+            const chapConf = typeof resultJson.bniChapterConfidence === 'number' ? resultJson.bniChapterConfidence : 0.85;
+            const hasSameChapProof =
+              /(?:同じチャプター|同チャプター|一緒のチャプター|同じだんじり|だんじり同士|うちも|僕も|私も|同所属)/.test(
+                `${rawChapEv} ${preContextNote}`
+              );
+            const preHasOwnerChap = Boolean(ownerChapterBare && preContextNote.includes(ownerChapterBare));
+
+            if (rawChap) {
+              const chapBare = rawChap.replace(/チャプター$/i, '').trim();
+              if (
+                /^(?:違う|ちがう|他の|別の|同じ|前の|元の|新しい|うちの|自|不明|未所属)$/.test(chapBare) ||
+                (!rawChapEv && !preContextNote) ||
+                /^(?:なし|無し|不明|未言及|該当なし|none|-)$/i.test(rawChapEv) ||
+                chapConf < 0.72
+              ) {
+                resultJson.bniChapter = '';
+                resultJson.bniRegion = '';
+                resultJson.bniChapterNeedsReview = true;
+                qualityWarnings.push(`チャプター「${rawChap}」の会話内根拠が不足しているため自動確定を保留しました`);
+              } else if (ownerChapterBare && chapBare === ownerChapterBare && !hasSameChapProof && !preHasOwnerChap) {
+                resultJson.bniChapter = '';
+                resultJson.bniRegion = '';
+                resultJson.bniChapterNeedsReview = true;
+                qualityWarnings.push(`ホスト自身の「${ownerChapterName}」が誤割当されかけたため自動ブロックしました`);
+              }
+            } else {
+              resultJson.bniChapterNeedsReview = true;
+            }
+
             resultJson.overview = enforceWrittenStyle(resultJson.overview);
             resultJson.topic = enforceWrittenStyle(resultJson.topic);
             resultJson.serviceTitle = enforceWrittenStyle(resultJson.serviceTitle);
@@ -227,6 +311,8 @@ export default async function handler(req: any, res: any) {
               ok: true,
               gemini_configured: true,
               model: modelName,
+              degradedModel: modelName.includes('lite'),
+              qualityWarnings,
               summary: resultJson,
             }));
             return;

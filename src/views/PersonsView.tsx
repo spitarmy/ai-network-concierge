@@ -1,13 +1,15 @@
 import React, { useState, useRef } from 'react';
 import {
   Search, Shield, Building, Award, History,
-  Trash2, Plus, ArrowLeft, Tag, Edit3, X, Camera, Check, FolderPlus, Upload, AlertCircle, UserCheck, Sparkles, MessageSquare
+  Trash2, Plus, ArrowLeft, Tag, Edit3, X, Camera, Check, FolderPlus, Upload, AlertCircle, UserCheck, Sparkles, MessageSquare, RefreshCw, AlertTriangle, Loader2
 } from 'lucide-react';
-import { store } from '../services/store';
+import { store, MeetingPreviewDraft } from '../services/store';
 import { CategoryTag, FactCategory, FactVisibility } from '../types';
 import { UserAvatar } from '../components/UserAvatar';
 import { compressImage } from '../utils/imageCompressor';
 import { StructuredTextBlock } from '../components/StructuredTextBlock';
+import { BNIChapterPicker } from '../components/BNIChapterPicker';
+import { MeetingPreviewConfirmCard } from '../components/MeetingPreviewConfirmCard';
 
 interface PersonsViewProps {
   selectedPersonId?: string;
@@ -75,6 +77,21 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
   // 削除完了メッセージ
   const [deleteCertificate, setDeleteCertificate] = useState<string | null>(null);
 
+  // 1タップ・クイック編集モーダル状態（チャプター変更 / 会社・役職編集 / AI再要約）
+  const [isQuickChapterOpen, setIsQuickChapterOpen] = useState(false);
+  const [quickChapterId, setQuickChapterId] = useState('');
+  const [quickChapterName, setQuickChapterName] = useState('');
+  const [quickRegionName, setQuickRegionName] = useState('');
+  const [quickChapterCategory, setQuickChapterCategory] = useState('');
+
+  const [isQuickOrgOpen, setIsQuickOrgOpen] = useState(false);
+  const [quickCompanyName, setQuickCompanyName] = useState('');
+  const [quickCompanyTitle, setQuickCompanyTitle] = useState('');
+
+  const [isResummarizing, setIsResummarizing] = useState(false);
+  const [resummarizeDraft, setResummarizeDraft] = useState<MeetingPreviewDraft | null>(null);
+  const [isCommittingResummarize, setIsCommittingResummarize] = useState(false);
+
   const persons = store.getPersons();
   const allMeetings = store.getMeetings();
   const scheduledParticipantIds = new Set(
@@ -86,6 +103,9 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
 
   const confirmedCount = persons.filter(p => isScheduledOrConfirmed(p)).length;
   const provisionalCount = persons.filter(p => p.status === 'provisional').length;
+  const needsReviewCount = persons.filter(
+    p => p.status === 'active' && store.getPersonReviewIssues(p.id).length > 0
+  ).length;
   const chapters = store.getBNIChapters();
 
   // フィルタリング（1to1予定を登録した相手も「すべて」「BNI」等のメイン一覧に即座に表示）
@@ -98,6 +118,8 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
     const matchTag =
       selectedTag === 'ALL'
         ? isScheduledOrConfirmed(p)
+        : selectedTag === 'NEEDS_REVIEW'
+        ? p.status === 'active' && store.getPersonReviewIssues(p.id).length > 0
         : selectedTag === 'PROVISIONAL'
         ? p.status === 'provisional'
         : isScheduledOrConfirmed(p) && p.category_tags.includes(selectedTag as CategoryTag);
@@ -111,6 +133,84 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
   const orgMemberships = selectedPerson ? store.getOrgMembershipsForPerson(selectedPerson.id) : [];
   const businessOfferings = selectedPerson ? store.getBusinessOfferingsForPerson(selectedPerson.id) : [];
   const facts = selectedPerson ? store.getFactsForPerson(selectedPerson.id) : [];
+  const selectedPersonIssues = selectedPerson ? store.getPersonReviewIssues(selectedPerson.id) : [];
+  const latestTranscriptInfo = selectedPerson ? store.getLatestTranscriptForPerson(selectedPerson.id) : undefined;
+
+  const handleOpenQuickChapter = () => {
+    if (!selectedPerson) return;
+    const activeM = memberships.find(m => m.status === 'active');
+    setQuickChapterId(activeM?.chapter_id || '');
+    setQuickChapterName(activeM?.chapter_name || '');
+    setQuickRegionName(activeM?.region_name || '');
+    setQuickChapterCategory(activeM?.category || businessOfferings[0]?.service_title || '');
+    setIsQuickChapterOpen(true);
+  };
+
+  const handleSaveQuickChapter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPerson) return;
+    if (quickChapterId || quickChapterName.trim()) {
+      store.setPersonBNIMembership(
+        selectedPerson.id,
+        quickChapterId || quickChapterName.trim(),
+        quickChapterCategory.trim() || undefined,
+        quickRegionName.trim() || undefined
+      );
+      setToastMsg(`「${selectedPerson.display_name} 様」のBNIチャプターを「${quickChapterName}」へ更新しました。`);
+    } else {
+      store.clearPersonBNIMembership(selectedPerson.id, false);
+      setToastMsg(`「${selectedPerson.display_name} 様」のBNIチャプター設定を解除しました。`);
+    }
+    setIsQuickChapterOpen(false);
+    await store.pushStateToCloud().catch(() => {});
+    setTimeout(() => setToastMsg(null), 4000);
+    onRefresh();
+  };
+
+  const handleOpenQuickOrg = () => {
+    if (!selectedPerson) return;
+    const primary = orgMemberships[0];
+    setQuickCompanyName(primary?.organization_name || '');
+    setQuickCompanyTitle(primary?.title || '代表');
+    setIsQuickOrgOpen(true);
+  };
+
+  const handleSaveQuickOrg = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPerson) return;
+    store.updatePersonPrimaryOrganization(selectedPerson.id, quickCompanyName.trim(), quickCompanyTitle.trim());
+    setIsQuickOrgOpen(false);
+    setToastMsg(
+      quickCompanyName.trim()
+        ? `「${selectedPerson.display_name} 様」の所属会社を「${quickCompanyName.trim()}」へ更新しました。`
+        : `「${selectedPerson.display_name} 様」の所属会社をクリアしました。`
+    );
+    await store.pushStateToCloud().catch(() => {});
+    setTimeout(() => setToastMsg(null), 4000);
+    onRefresh();
+  };
+
+  const handleStartAIResummarize = async () => {
+    if (!selectedPerson || !latestTranscriptInfo || isResummarizing) return;
+    setIsResummarizing(true);
+    try {
+      const draft = await Promise.race([
+        store.previewMeetingFromTranscript(latestTranscriptInfo.transcript.full_text, {
+          meetingId: latestTranscriptInfo.meeting.id,
+          personId: selectedPerson.id,
+          meetingType: latestTranscriptInfo.meeting.meeting_type || '1to1',
+        }),
+        new Promise<MeetingPreviewDraft>((_, reject) =>
+          setTimeout(() => reject(new Error('AI再要約がタイムアウトしました。再度お試しください。')), 60000)
+        ),
+      ]);
+      setResummarizeDraft(draft);
+    } catch (err: any) {
+      alert(err?.message || 'AI再要約に失敗しました');
+    } finally {
+      setIsResummarizing(false);
+    }
+  };
 
   const handleOpenEditModal = () => {
     if (!selectedPerson) return;
@@ -401,21 +501,84 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => handlePromote(selectedPerson.id)}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold hover:opacity-90 transition-opacity flex items-center space-x-1.5 shadow-sm"
+                    className="px-4 py-2 min-h-[40px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold hover:opacity-90 transition-opacity flex items-center space-x-1.5 shadow-sm"
                   >
                     <UserCheck className="w-3.5 h-3.5" />
                     <span>本人脈へ本登録する</span>
                   </button>
                 )}
                 <button
+                  type="button"
+                  onClick={handleOpenQuickChapter}
+                  className="px-3 py-2 min-h-[40px] rounded-xl bg-purple-600/10 hover:bg-purple-600/20 text-purple-700 dark:text-purple-300 border border-purple-500/25 text-xs font-semibold transition-colors flex items-center space-x-1.5"
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>チャプター変更</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenQuickOrg}
+                  className="px-3 py-2 min-h-[40px] rounded-xl bg-neutral-100 dark:bg-neutral-800 hover:bg-neutral-200 dark:hover:bg-neutral-700 text-[#1D1D1F] dark:text-[#F5F5F7] border border-apple-border dark:border-apple-darkBorder text-xs font-semibold transition-colors flex items-center space-x-1.5"
+                >
+                  <Building className="w-3.5 h-3.5 text-apple-blue" />
+                  <span>会社・役職編集</span>
+                </button>
+                {latestTranscriptInfo && (
+                  <button
+                    type="button"
+                    disabled={isResummarizing}
+                    onClick={handleStartAIResummarize}
+                    className="px-3 py-2 min-h-[40px] rounded-xl bg-indigo-600/10 hover:bg-indigo-600/20 disabled:opacity-60 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 text-xs font-semibold transition-colors flex items-center space-x-1.5"
+                  >
+                    {isResummarizing ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isResummarizing ? 'AI再要約中...' : 'AIで再要約'}</span>
+                  </button>
+                )}
+                <button
                   onClick={handleOpenEditModal}
-                  className="px-4 py-2 rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-medium hover:opacity-90 transition-opacity flex items-center space-x-1.5 shadow-sm"
+                  className="px-4 py-2 min-h-[40px] rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-medium hover:opacity-90 transition-opacity flex items-center space-x-1.5 shadow-sm"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>{selectedPerson.status === 'provisional' ? '漢字・情報を編集' : 'カルテ情報を編集'}</span>
                 </button>
               </div>
             </div>
+
+            {selectedPersonIssues.length > 0 && (
+              <div className="p-3.5 rounded-2xl bg-amber-50/95 dark:bg-amber-950/35 border border-amber-300/80 dark:border-amber-700/70 text-xs text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div className="flex items-start space-x-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold">要確認項目が見つかりました</div>
+                    <div className="text-[11px] opacity-90 mt-0.5">{selectedPersonIssues.join(' / ')}</div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {selectedPersonIssues.some(i => i.includes('チャプター')) && (
+                    <button
+                      type="button"
+                      onClick={handleOpenQuickChapter}
+                      className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] shadow-xs"
+                    >
+                      今すぐチャプター設定
+                    </button>
+                  )}
+                  {selectedPersonIssues.some(i => i.includes('ローマ字')) && (
+                    <button
+                      type="button"
+                      onClick={handleOpenEditModal}
+                      className="px-3 py-1.5 rounded-xl bg-white dark:bg-neutral-800 border border-amber-400 text-amber-900 dark:text-amber-200 font-bold text-[11px]"
+                    >
+                      漢字氏名を修正
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             {selectedPerson.status === 'provisional' && (
               <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between">
@@ -1415,6 +1578,20 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                 実人脈（全員） {confirmedCount > 0 && `(${confirmedCount})`}
               </button>
 
+              {needsReviewCount > 0 && (
+                <button
+                  onClick={() => setSelectedTag('NEEDS_REVIEW')}
+                  className={`px-3 py-1.5 rounded-xl font-bold transition-all whitespace-nowrap flex items-center space-x-1 ${
+                    selectedTag === 'NEEDS_REVIEW'
+                      ? 'bg-amber-600 text-white shadow-sm'
+                      : 'bg-amber-100/90 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-700/60 hover:bg-amber-200/80'
+                  }`}
+                >
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>要確認 ({needsReviewCount})</span>
+                </button>
+              )}
+
               {store.getCategories().map(cat => (
                 <button
                   key={cat}
@@ -1461,11 +1638,16 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                 m => (m.status === 'completed' || m.recording_status === 'completed') && m.participant_ids.includes(p.id)
               ).length;
               const displayMeetingCount = Math.max(p.meeting_count || 0, pCompletedMeetingsCount);
+              const reviewIssues = p.status === 'active' ? store.getPersonReviewIssues(p.id) : [];
               return (
                 <div
                   key={p.id}
                   onClick={() => setInternalSelectedId(p.id)}
-                  className="cursor-pointer p-4 rounded-2xl bg-white dark:bg-[#1C1C1E] border border-apple-border dark:border-apple-darkBorder hover:border-apple-blue/50 transition-all flex items-start space-x-3.5 group shadow-sm"
+                  className={`cursor-pointer p-4 rounded-2xl bg-white dark:bg-[#1C1C1E] border transition-all flex items-start space-x-3.5 group shadow-sm ${
+                    reviewIssues.length > 0
+                      ? 'border-amber-300/80 dark:border-amber-700/60 hover:border-amber-500'
+                      : 'border-apple-border dark:border-apple-darkBorder hover:border-apple-blue/50'
+                  }`}
                 >
                   <UserAvatar
                     name={p.display_name}
@@ -1483,6 +1665,14 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                           仮登録
                         </span>
                       )}
+                      {reviewIssues.length > 0 && (
+                        <span
+                          title={reviewIssues.join(' / ')}
+                          className="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200 font-bold shrink-0"
+                        >
+                          要確認
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] text-neutral-400 truncate">{p.phonetic_name}</p>
                     <p className="text-[11px] text-neutral-500 mt-1 truncate font-medium">
@@ -1492,6 +1682,11 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
                         ? `${activeChapter.chapter_name} (${activeChapter.category})`
                         : '所属未設定'}
                     </p>
+                    {reviewIssues.length > 0 && (
+                      <p className="text-[10px] text-amber-700 dark:text-amber-300 mt-1 truncate font-medium">
+                        ⚠ {reviewIssues[0]}
+                      </p>
+                    )}
                     <div className="flex items-center space-x-2 mt-2 text-[10px] text-neutral-400">
                       <span className="flex items-center space-x-0.5">
                         <Tag className="w-3 h-3" />
@@ -1556,6 +1751,199 @@ export const PersonsView: React.FC<PersonsViewProps> = ({
               </p>
             </div>
           )}
+        </div>
+      )}
+
+      {/* 1タップ：BNIチャプター変更モーダル（全国401公式検索） */}
+      {isQuickChapterOpen && selectedPerson && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm animate-fadeIn">
+          <form
+            onSubmit={handleSaveQuickChapter}
+            className="w-full max-w-md bg-white dark:bg-[#1C1C1E] rounded-3xl border border-apple-border dark:border-apple-darkBorder p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-apple-border dark:border-apple-darkBorder">
+              <h3 className="font-bold text-sm text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center space-x-2">
+                <Award className="w-4 h-4 text-purple-600" />
+                <span>BNIチャプター変更（{selectedPerson.display_name}様）</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsQuickChapterOpen(false)}
+                className="text-neutral-400 hover:text-neutral-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="block font-bold text-neutral-600 dark:text-neutral-300">
+                  所属チャプター（全国401公式リストから検索）
+                </label>
+                <BNIChapterPicker
+                  selectedChapterId={quickChapterId}
+                  selectedChapterName={quickChapterName}
+                  selectedRegionName={quickRegionName}
+                  onSelect={(val) => {
+                    if (!val) {
+                      setQuickChapterId('');
+                      setQuickChapterName('');
+                      setQuickRegionName('');
+                    } else {
+                      setQuickChapterId(val.chapterId);
+                      setQuickChapterName(val.chapterName);
+                      setQuickRegionName(val.regionName);
+                    }
+                  }}
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block font-bold text-neutral-600 dark:text-neutral-300">
+                  BNIカテゴリー・専門分野
+                </label>
+                <input
+                  type="text"
+                  value={quickChapterCategory}
+                  onChange={(e) => setQuickChapterCategory(e.target.value)}
+                  placeholder="例：オーダースーツ販売 / 司法書士 / 遺品整理"
+                  className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-apple-border dark:border-apple-darkBorder text-[#1D1D1F] dark:text-[#F5F5F7]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-apple-border dark:border-apple-darkBorder">
+              <button
+                type="button"
+                onClick={() => setIsQuickChapterOpen(false)}
+                className="px-4 py-2 min-h-[44px] rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 text-xs font-medium"
+              >
+                キャンセル
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 min-h-[44px] rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm"
+              >
+                チャプターを保存
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 1タップ：所属会社・役職クイック編集モーダル */}
+      {isQuickOrgOpen && selectedPerson && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm animate-fadeIn">
+          <form
+            onSubmit={handleSaveQuickOrg}
+            className="w-full max-w-md bg-white dark:bg-[#1C1C1E] rounded-3xl border border-apple-border dark:border-apple-darkBorder p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-apple-border dark:border-apple-darkBorder">
+              <h3 className="font-bold text-sm text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center space-x-2">
+                <Building className="w-4 h-4 text-apple-blue" />
+                <span>会社名・役職を編集（{selectedPerson.display_name}様）</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsQuickOrgOpen(false)}
+                className="text-neutral-400 hover:text-neutral-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="block font-bold text-neutral-600 dark:text-neutral-300">
+                  会社名・屋号（空欄で解除）
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={quickCompanyName}
+                  onChange={(e) => setQuickCompanyName(e.target.value)}
+                  placeholder="例：株式会社アスタクト / Enter Japan"
+                  className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-apple-border dark:border-apple-darkBorder text-[#1D1D1F] dark:text-[#F5F5F7]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block font-bold text-neutral-600 dark:text-neutral-300">
+                  役職・肩書
+                </label>
+                <input
+                  type="text"
+                  value={quickCompanyTitle}
+                  onChange={(e) => setQuickCompanyTitle(e.target.value)}
+                  placeholder="例：代表取締役 / 代表"
+                  className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-neutral-100 dark:bg-neutral-800 border border-apple-border dark:border-apple-darkBorder text-[#1D1D1F] dark:text-[#F5F5F7]"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-apple-border dark:border-apple-darkBorder">
+              <button
+                type="button"
+                onClick={() => setIsQuickOrgOpen(false)}
+                className="px-4 py-2 min-h-[44px] rounded-xl bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 text-xs font-medium"
+              >
+                キャンセル
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2 min-h-[44px] rounded-xl bg-apple-blue dark:bg-apple-darkBlue text-white text-xs font-bold shadow-sm"
+              >
+                会社・役職を保存
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* 1タップ：AI再要約・確認カードモーダル */}
+      {resummarizeDraft && selectedPerson && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
+          <div className="w-full max-w-lg bg-white dark:bg-[#1C1C1E] rounded-3xl border border-apple-border dark:border-apple-darkBorder shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+            <div className="p-4 sm:p-5 border-b border-apple-border dark:border-apple-darkBorder flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <RefreshCw className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                <h3 className="font-bold text-sm text-[#1D1D1F] dark:text-[#F5F5F7]">
+                  AI再要約の確認（{selectedPerson.display_name}様）
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResummarizeDraft(null)}
+                className="text-neutral-400 hover:text-neutral-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1">
+              <MeetingPreviewConfirmCard
+                draft={resummarizeDraft}
+                onChange={setResummarizeDraft}
+                isCommitting={isCommittingResummarize}
+                confirmLabel="この再要約でカルテを上書き保存"
+                onBack={() => setResummarizeDraft(null)}
+                onConfirm={async () => {
+                  if (!resummarizeDraft || isCommittingResummarize) return;
+                  setIsCommittingResummarize(true);
+                  try {
+                    store.commitMeetingPreviewDraft(resummarizeDraft);
+                    await store.pushStateToCloud().catch(() => {});
+                    setIsCommittingResummarize(false);
+                    setResummarizeDraft(null);
+                    setToastMsg(`「${resummarizeDraft.realName || selectedPerson.display_name} 様」のカルテを最新AI要約で更新しました。`);
+                    setTimeout(() => setToastMsg(null), 4000);
+                    onRefresh();
+                  } catch (err: any) {
+                    setIsCommittingResummarize(false);
+                    alert(err?.message || '再要約の保存中にエラーが発生しました');
+                  }
+                }}
+              />
+            </div>
+          </div>
         </div>
       )}
 

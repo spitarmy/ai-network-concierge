@@ -12,6 +12,56 @@ import {
   detectOfficialBNIChapterHintsFromText,
   normalizeChapterKeyword,
 } from './bniChapterResolver';
+import {
+  compressTranscriptForAI,
+  auditMeetingSummaryQuality,
+  cleanBusinessText,
+  isRomanizedOrHandleName,
+  FieldVerificationStatus,
+  RawAISummaryInput,
+} from './outputQualityGate';
+
+export interface MeetingPreviewDraft {
+  sourceMode: 'ai' | 'local_fallback';
+  modelUsed?: string;
+  degradedModel?: boolean;
+  rawTranscript: string;
+  preContextNote?: string;
+  meetingType: MeetingType;
+  existingMeetingId?: string;
+  existingPersonId?: string;
+  realName: string;
+  phoneticName: string;
+  companyName: string;
+  companyEvidence: string;
+  title: string;
+  bniChapterId: string;
+  bniChapter: string;
+  bniRegion: string;
+  bniChapterEvidence: string;
+  bniCategory: string;
+  overview: string;
+  topic: string;
+  promises: string[];
+  serviceTitle: string;
+  specialties: string;
+  targetClients: string;
+  personalNotes: string;
+  relationships: Array<{
+    personName: string;
+    subtitle: string;
+    relationshipType: string;
+    evidence: string;
+  }>;
+  fieldStatus: {
+    name: FieldVerificationStatus;
+    company: FieldVerificationStatus;
+    bniChapter: FieldVerificationStatus;
+    category: FieldVerificationStatus;
+  };
+  warnings: string[];
+  hadColloquialCleaned: boolean;
+}
 
 const STORAGE_KEY = 'ai_network_concierge_db_v1';
 
@@ -7250,6 +7300,102 @@ class DataStore {
     return resultMembership;
   }
 
+  public clearPersonBNIMembership(personId: string, removeBniTag = false): void {
+    const tid = this.state.currentTenantId;
+    const person = this.getPersonById(personId);
+    if (!person) return;
+
+    for (const bm of this.state.bniMemberships) {
+      if (bm.tenant_id === tid && bm.person_id === personId && bm.status === 'active') {
+        this.deletedIds.add(bm.id);
+      }
+    }
+    this.state.bniMemberships = this.state.bniMemberships.filter(
+      bm => !(bm.tenant_id === tid && bm.person_id === personId && bm.status === 'active')
+    );
+    if (removeBniTag) {
+      person.category_tags = (person.category_tags || []).filter(t => t !== 'BNI');
+    }
+    person.updated_at = new Date().toISOString();
+    this.saveDeletedIds();
+    this.persist();
+  }
+
+  public updatePersonPrimaryOrganization(personId: string, companyName: string, title?: string): void {
+    const tid = this.state.currentTenantId;
+    const person = this.getPersonById(personId);
+    if (!person) return;
+
+    const cleanName = companyName.trim();
+    const cleanTitle = (title || '').trim();
+    const existingList = this.state.organizationMemberships.filter(
+      m => m.tenant_id === tid && m.person_id === personId
+    );
+    for (const oldOm of existingList) {
+      this.deletedIds.add(oldOm.id);
+    }
+    this.state.organizationMemberships = this.state.organizationMemberships.filter(
+      m => !(m.tenant_id === tid && m.person_id === personId)
+    );
+
+    if (cleanName) {
+      this.addOrganizationMembership(personId, cleanName, cleanTitle || '代表');
+    } else {
+      person.updated_at = new Date().toISOString();
+      this.saveDeletedIds();
+      this.persist();
+    }
+  }
+
+  /**
+   * 人物カルテの要確認項目を検出（ローマ字氏名 / BNIチャプター未設定 / 未照合カスタムチャプター）
+   */
+  public getPersonReviewIssues(personId: string): string[] {
+    const person = this.getPersonById(personId);
+    if (!person || person.status !== 'active') return [];
+    const issues: string[] = [];
+
+    if (isRomanizedOrHandleName(person.display_name)) {
+      issues.push('氏名がローマ字表記（漢字への修正推奨）');
+    }
+
+    const memberships = this.getBNIMembershipsForPerson(personId);
+    const activeBni = memberships.find(m => m.status === 'active');
+    const hasBniTag = (person.category_tags || []).includes('BNI');
+    const completedCount = this.getMeetings().filter(
+      m => (m.status === 'completed' || m.recording_status === 'completed') && m.participant_ids.includes(personId)
+    ).length;
+
+    if (activeBni) {
+      if (
+        activeBni.chapter_id.startsWith('chap-custom-') ||
+        activeBni.chapter_id.startsWith('ch-') ||
+        activeBni.region_name === 'リージョン未確認'
+      ) {
+        issues.push(`チャプター要確認（${activeBni.chapter_name}）`);
+      }
+    } else if (hasBniTag && (person.meeting_count > 0 || completedCount > 0)) {
+      issues.push('BNIチャプター未設定');
+    }
+
+    return issues;
+  }
+
+  public getLatestTranscriptForPerson(personId: string): { meeting: Meeting; transcript: MeetingTranscript } | undefined {
+    const tid = this.state.currentTenantId;
+    const personMeetings = this.state.meetings
+      .filter(m => m.tenant_id === tid && m.participant_ids.includes(personId))
+      .sort((a, b) => new Date(b.scheduled_start_at || b.created_at).getTime() - new Date(a.scheduled_start_at || a.created_at).getTime());
+
+    for (const m of personMeetings) {
+      const tr = this.state.transcripts.find(t => t.tenant_id === tid && t.meeting_id === m.id && (t.full_text || '').trim().length >= 40);
+      if (tr) {
+        return { meeting: m, transcript: tr };
+      }
+    }
+    return undefined;
+  }
+
   public executeAIConciergeCommand(rawQuery: string): {
     executed: boolean;
     summaryLines: string[];
@@ -8828,11 +8974,11 @@ class DataStore {
         if (!meeting || !person) return false;
 
         const s = data.summary;
+        const audited = auditMeetingSummaryQuality(s, ownerProf);
+        const ac = audited.cleaned;
         const nowIso = new Date().toISOString();
         const ownerNameKey = (ownerProf.owner_name || '勝賀野').replace(/\s+/g, '');
-        const cleanedAiName = typeof s.realName === 'string'
-          ? s.realName.replace(/[\s　]*(?:様|さん|氏)+$/g, '').trim()
-          : '';
+        const cleanedAiName = ac.realName;
         if (
           cleanedAiName &&
           cleanedAiName.length >= 2 &&
@@ -8845,18 +8991,18 @@ class DataStore {
             meeting.title = `${cleanedAiName}様と${meeting.meeting_type === '1to1' ? '1to1面談' : '面談'}`;
           }
         }
-        if (s.phoneticName) person.phonetic_name = s.phoneticName;
+        if (ac.phoneticName) person.phonetic_name = ac.phoneticName;
         const ownerCompKey = (ownerProf.company_name || 'ゼノベイト').slice(0, 4);
-        const sanitizedAiCompany = s.companyName ? this.sanitizeCompanyName(s.companyName) : '';
+        const sanitizedAiCompany = ac.companyName ? this.sanitizeCompanyName(ac.companyName) : '';
         if (sanitizedAiCompany && !/ゼノベイト|ZENNOBATE/i.test(sanitizedAiCompany) && (!ownerCompKey || !sanitizedAiCompany.includes(ownerCompKey))) {
           for (const oldOm of this.state.organizationMemberships) {
             if (oldOm.person_id === person.id) this.deletedIds.add(oldOm.id);
           }
           this.state.organizationMemberships = this.state.organizationMemberships.filter(m => m.person_id !== person.id);
-          this.addOrganizationMembership(person.id, sanitizedAiCompany, s.title || '代表');
+          this.addOrganizationMembership(person.id, sanitizedAiCompany, ac.title || '代表');
         }
-        if (s.bniChapter) {
-          this.setPersonBNIMembership(person.id, s.bniChapter, s.bniCategory, s.bniRegion);
+        if (ac.bniChapterId || ac.bniChapter) {
+          this.setPersonBNIMembership(person.id, ac.bniChapterId || ac.bniChapter, ac.bniCategory, ac.bniRegion);
         } else {
           // ローカル正規表現が誤って一時作成した未検証チャプター(ch-... / chap-custom-...)があれば完全クリア
           const customChapIdsToRemove = new Set<string>();
@@ -8874,10 +9020,10 @@ class DataStore {
             this.state.bniChapters = this.state.bniChapters.filter(c => !customChapIdsToRemove.has(c.id));
           }
         }
-        if (s.overview || s.personalNotes) {
-          person.notes = [s.overview, s.personalNotes].filter(Boolean).join(' / ');
+        if (ac.overview || ac.personalNotes) {
+          person.notes = [ac.overview, ac.personalNotes].filter(Boolean).join(' / ');
         }
-        if (s.serviceTitle) {
+        if (ac.serviceTitle) {
           // 暫定のローカルオファリングをdeletedIdsに追加して完全除去し、クラウドマージで復活しないようにする
           for (const oldBo of this.state.businessOfferings) {
             if (oldBo.person_id === person.id) {
@@ -8889,17 +9035,17 @@ class DataStore {
             id: `bo-ai-${Date.now()}`,
             tenant_id: tid,
             person_id: person.id,
-            service_title: s.serviceTitle,
-            specialties: s.specialties || s.topic || s.serviceTitle,
-            target_clients: s.targetClients || '法人・個人',
+            service_title: ac.serviceTitle,
+            specialties: ac.specialties || ac.topic || ac.serviceTitle,
+            target_clients: ac.targetClients || '法人・個人',
             service_area: '全国対応',
             is_active: true,
           });
         }
 
-        const promisesList: string[] = Array.isArray(s.promises) ? s.promises.filter(Boolean) : [];
+        const promisesList: string[] = ac.promises;
         const joinedPromise = promisesList.join(' / ') || 'LINEで連絡を取り合い相互紹介・協業を進める';
-        const cleanTopic = s.topic || s.overview || '';
+        const cleanTopic = ac.topic || ac.overview || '';
 
         if (cleanTopic) {
           // 暫定のローカルFactをdeletedIdsに追加して完全除去し、クラウドマージで復活しないようにする
@@ -9171,6 +9317,479 @@ class DataStore {
 
     // 録音解析を実行してカルテ・会社・BNI所属・約束を自動紐付け
     return this.processMeetingRecordingAndAutoRegister(newMeeting.id, transcriptText);
+  }
+
+  /**
+   * AIファースト解析プレビュー（DBには一切書き込まず、AI要約＋品質ゲート＋401公式チャプター照合済みの編集可能ドラフトを返す）
+   */
+  public async previewMeetingFromTranscript(
+    rawTranscript: string,
+    options?: {
+      meetingId?: string;
+      personId?: string;
+      preContextNote?: string;
+      meetingType?: MeetingType;
+    }
+  ): Promise<MeetingPreviewDraft> {
+    const tid = this.state.currentTenantId;
+    const ownerProf = this.getCurrentOwnerProfile();
+    const meetingType: MeetingType = options?.meetingType || '1to1';
+    const preContextNote = (options?.preContextNote || '').trim();
+    const existingMeeting = options?.meetingId
+      ? this.state.meetings.find(m => m.id === options.meetingId && m.tenant_id === tid)
+      : undefined;
+    const existingPersonId =
+      options?.personId ||
+      (existingMeeting?.participant_ids?.[0] ? existingMeeting.participant_ids[0] : undefined);
+    const existingPerson = existingPersonId ? this.getPersonById(existingPersonId) : undefined;
+    const participantHint = existingPerson?.display_name || '';
+
+    const combinedForHints = [preContextNote, rawTranscript].filter(Boolean).join('\n');
+    const officialChapterHints = detectOfficialBNIChapterHintsFromText(combinedForHints);
+    const compressedTranscript = compressTranscriptForAI(rawTranscript) || rawTranscript.trim();
+
+    let aiResponse: any = null;
+    if (typeof fetch !== 'undefined') {
+      const apiKey =
+        typeof window !== 'undefined' && window.localStorage
+          ? (window.localStorage.getItem('GEMINI_API_KEY') || '').trim()
+          : '';
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch('/api/ai/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mode: 'summarize_meeting',
+              transcriptText: compressedTranscript,
+              preContextNote,
+              participantHint,
+              tenantId: tid,
+              ownerProfile: ownerProf,
+              officialChapterHints,
+              apiKey,
+            }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (json?.ok && json?.summary) {
+              aiResponse = json;
+              break;
+            }
+          }
+        } catch {
+          // retry once
+        }
+        if (attempt === 0) {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+        }
+      }
+    }
+
+    // 事前メモから公式チャプターが明示されている場合の補助解決
+    const preResolvedChapter = preContextNote ? resolveOfficialBNIChapter(preContextNote) : undefined;
+
+    if (aiResponse?.ok && aiResponse?.summary) {
+      const rawSummary: RawAISummaryInput = { ...aiResponse.summary };
+      if (!rawSummary.bniChapter && preResolvedChapter?.chapter) {
+        rawSummary.bniChapter = preResolvedChapter.chapter.chapter_name;
+        rawSummary.bniRegion = preResolvedChapter.region?.region_name || '';
+        rawSummary.bniChapterEvidence = `事前メモ: ${preContextNote}`;
+        rawSummary.bniChapterConfidence = 1.0;
+        rawSummary.bniChapterNeedsReview = false;
+      }
+
+      const audited = auditMeetingSummaryQuality(rawSummary, ownerProf);
+      const ac = audited.cleaned;
+
+      // 既存人物からの再要約時、AIが氏名を落とした場合のみ既存氏名を安全補完
+      if (!ac.realName && existingPerson?.display_name && !/相手未特定|面談のお相手|録音から自動解析/.test(existingPerson.display_name)) {
+        ac.realName = existingPerson.display_name;
+        audited.fieldStatus.name = isRomanizedOrHandleName(ac.realName) ? 'needs_review' : 'verified';
+      }
+      if (!ac.phoneticName && existingPerson?.phonetic_name) {
+        ac.phoneticName = existingPerson.phonetic_name;
+      }
+      if (!ac.bniChapter && existingPerson) {
+        const currentActiveBni = this.getBNIMembershipsForPerson(existingPerson.id).find(m => m.status === 'active');
+        if (currentActiveBni && !currentActiveBni.chapter_id.startsWith('chap-custom-')) {
+          ac.bniChapter = currentActiveBni.chapter_name;
+          ac.bniChapterId = currentActiveBni.chapter_id;
+          ac.bniRegion = currentActiveBni.region_name;
+          ac.bniChapterEvidence = '既存カルテの登録済みチャプターを維持';
+          audited.fieldStatus.bniChapter = 'verified';
+        }
+      }
+
+      const serverWarnings: string[] = Array.isArray(aiResponse.qualityWarnings)
+        ? aiResponse.qualityWarnings.filter((w: unknown) => typeof w === 'string' && w.trim())
+        : [];
+      const mergedWarnings = Array.from(new Set([...serverWarnings, ...audited.warnings]));
+
+      return {
+        sourceMode: 'ai',
+        modelUsed: aiResponse.model,
+        degradedModel: Boolean(aiResponse.degradedModel),
+        rawTranscript,
+        preContextNote,
+        meetingType,
+        existingMeetingId: options?.meetingId,
+        existingPersonId,
+        realName: ac.realName,
+        phoneticName: ac.phoneticName,
+        companyName: ac.companyName,
+        companyEvidence: ac.companyEvidence,
+        title: ac.title,
+        bniChapterId: ac.bniChapterId,
+        bniChapter: ac.bniChapter,
+        bniRegion: ac.bniRegion,
+        bniChapterEvidence: ac.bniChapterEvidence,
+        bniCategory: ac.bniCategory,
+        overview: ac.overview,
+        topic: ac.topic,
+        promises: ac.promises,
+        serviceTitle: ac.serviceTitle,
+        specialties: ac.specialties,
+        targetClients: ac.targetClients,
+        personalNotes: ac.personalNotes,
+        relationships: ac.relationships,
+        fieldStatus: audited.fieldStatus,
+        warnings: mergedWarnings,
+        hadColloquialCleaned: audited.hadColloquialCleaned,
+      };
+    }
+
+    // AIサーバーへ接続できなかった場合の安全なオフライン・フォールバックプレビュー（生会話は絶対に出力しない）
+    const existingActiveBni = existingPerson
+      ? this.getBNIMembershipsForPerson(existingPerson.id).find(m => m.status === 'active')
+      : undefined;
+    const fallbackChapter = preResolvedChapter?.chapter;
+    const fallbackRegion = preResolvedChapter?.region;
+    const fallbackName =
+      (existingPerson?.display_name && !/相手未特定|面談のお相手|録音から自動解析/.test(existingPerson.display_name)
+        ? existingPerson.display_name
+        : '') || '';
+
+    return {
+      sourceMode: 'local_fallback',
+      rawTranscript,
+      preContextNote,
+      meetingType,
+      existingMeetingId: options?.meetingId,
+      existingPersonId,
+      realName: fallbackName,
+      phoneticName: existingPerson?.phonetic_name || '',
+      companyName: existingPerson ? (this.getOrgMembershipsForPerson(existingPerson.id)[0]?.organization_name || '') : '',
+      companyEvidence: '',
+      title: existingPerson ? (this.getOrgMembershipsForPerson(existingPerson.id)[0]?.title || '') : '',
+      bniChapterId: fallbackChapter?.id || existingActiveBni?.chapter_id || '',
+      bniChapter: fallbackChapter?.chapter_name || existingActiveBni?.chapter_name || '',
+      bniRegion: fallbackRegion?.region_name || existingActiveBni?.region_name || '',
+      bniChapterEvidence: fallbackChapter ? `事前メモ: ${preContextNote}` : '',
+      bniCategory: existingActiveBni?.category || '',
+      overview: fallbackName ? `${fallbackName}様との1to1面談（AI要約の再取得が可能です）。` : '1to1面談記録（AI要約の再取得が可能です）。',
+      topic: '',
+      promises: [],
+      serviceTitle: '',
+      specialties: '',
+      targetClients: '',
+      personalNotes: '',
+      relationships: [],
+      fieldStatus: {
+        name: fallbackName ? (isRomanizedOrHandleName(fallbackName) ? 'needs_review' : 'verified') : 'missing',
+        company: 'missing',
+        bniChapter: fallbackChapter || existingActiveBni ? 'verified' : 'missing',
+        category: existingActiveBni?.category ? 'verified' : 'missing',
+      },
+      warnings: ['AIサーバーへ接続できなかったため、基本情報のみ仮表示しています。氏名・チャプターをご確認のうえ保存してください。'],
+      hadColloquialCleaned: false,
+    };
+  }
+
+  /**
+   * 3秒確認カードでユーザーが確定したドラフトをDBへ一括コミット（ローカル正規表現の誤推定を一切書き込まない）
+   */
+  public commitMeetingPreviewDraft(draft: MeetingPreviewDraft): { person: Person; meeting: Meeting } {
+    const tid = this.state.currentTenantId;
+    const nowIso = new Date().toISOString();
+    const cleanName = (draft.realName || '').replace(/[\s　]*(?:様|さん|氏)+$/g, '').trim() || '面談のお相手';
+    const normName = cleanName.replace(/[\s　]+/g, '');
+
+    // 1. 人物カルテの特定または新規作成
+    let person: Person | undefined = draft.existingPersonId
+      ? this.getPersonById(draft.existingPersonId)
+      : undefined;
+
+    if (!person) {
+      person = this.state.persons.find(
+        p =>
+          p.tenant_id === tid &&
+          p.status !== 'deleted' &&
+          p.display_name.replace(/（.*?）|\(.*?\)/g, '').replace(/[\s　]+/g, '') === normName
+      );
+    }
+
+    const cleanOverview = cleanBusinessText(draft.overview);
+    const cleanTopic = cleanBusinessText(draft.topic);
+    const cleanPersonalNotes = cleanBusinessText(draft.personalNotes);
+    const combinedNotes = [cleanOverview, cleanPersonalNotes].filter(Boolean).join(' / ');
+
+    if (!person) {
+      person = this.createPerson({
+        display_name: cleanName,
+        phonetic_name: draft.phoneticName.trim(),
+        status: 'active',
+        category_tags: draft.bniChapter || draft.bniChapterId ? ['BNI', '仕事'] : ['仕事'],
+        notes: combinedNotes || `${cleanName}様との面談記録。`,
+      });
+      person.is_name_verified = true;
+    } else {
+      person.display_name = cleanName;
+      if (draft.phoneticName.trim()) {
+        person.phonetic_name = draft.phoneticName.trim();
+      }
+      person.status = 'active';
+      person.is_name_verified = true;
+      if (combinedNotes) {
+        person.notes = combinedNotes;
+      }
+    }
+
+    // 2. 面談レコードの特定または新規作成
+    let meeting: Meeting | undefined = draft.existingMeetingId
+      ? this.state.meetings.find(m => m.id === draft.existingMeetingId && m.tenant_id === tid)
+      : undefined;
+
+    if (!meeting) {
+      const prefix = (draft.rawTranscript || '').trim().slice(0, 120);
+      if (prefix.length >= 30) {
+        const dupTr = this.state.transcripts.find(
+          t => t.tenant_id === tid && (t.full_text || '').trim().slice(0, 120) === prefix
+        );
+        if (dupTr) {
+          meeting = this.state.meetings.find(m => m.id === dupTr.meeting_id && m.tenant_id === tid);
+        }
+      }
+    }
+
+    const meetingTitle = `${cleanName}様と${draft.meetingType === '1to1' ? '1to1面談' : '面談'}`;
+    if (!meeting) {
+      meeting = this.createMeeting({
+        title: meetingTitle,
+        meeting_type: draft.meetingType,
+        provider: 'zoom',
+        scheduled_start_at: nowIso,
+        participant_ids: [person.id],
+      });
+    } else {
+      meeting.title = meetingTitle;
+      if (!meeting.participant_ids.includes(person.id)) {
+        meeting.participant_ids = [person.id, ...meeting.participant_ids.filter(id => id !== person!.id)];
+      }
+    }
+    meeting.status = 'completed';
+    meeting.recording_status = 'completed';
+    meeting.updated_at = nowIso;
+
+    // 3. 会社名・役職
+    const cleanCompany = this.sanitizeCompanyName(draft.companyName || '');
+    if (cleanCompany) {
+      this.updatePersonPrimaryOrganization(person.id, cleanCompany, draft.title.trim() || '代表');
+    }
+
+    // 4. BNI所属チャプター
+    if (draft.bniChapterId || draft.bniChapter.trim()) {
+      this.setPersonBNIMembership(
+        person.id,
+        draft.bniChapterId || draft.bniChapter.trim(),
+        draft.bniCategory.trim() || undefined,
+        draft.bniRegion.trim() || undefined
+      );
+    } else {
+      // 未設定で確定した場合、未検証カスタムチャプターだけ安全クリア
+      for (const bm of this.state.bniMemberships) {
+        if (
+          bm.tenant_id === tid &&
+          bm.person_id === person.id &&
+          (bm.chapter_id.startsWith('ch-') || bm.chapter_id.startsWith('chap-custom-'))
+        ) {
+          this.deletedIds.add(bm.id);
+        }
+      }
+      this.state.bniMemberships = this.state.bniMemberships.filter(
+        bm =>
+          !(
+            bm.tenant_id === tid &&
+            bm.person_id === person!.id &&
+            (bm.chapter_id.startsWith('ch-') || bm.chapter_id.startsWith('chap-custom-'))
+          )
+      );
+    }
+
+    // 5. 事業オファリング
+    const cleanService = cleanBusinessText(draft.serviceTitle);
+    if (cleanService) {
+      for (const oldBo of this.state.businessOfferings) {
+        if (oldBo.person_id === person.id) this.deletedIds.add(oldBo.id);
+      }
+      this.state.businessOfferings = this.state.businessOfferings.filter(b => b.person_id !== person!.id);
+      this.state.businessOfferings.unshift({
+        id: `bo-ai-${Date.now()}`,
+        tenant_id: tid,
+        person_id: person.id,
+        service_title: cleanService,
+        specialties: cleanBusinessText(draft.specialties) || cleanTopic || cleanService,
+        target_clients: cleanBusinessText(draft.targetClients) || '法人・個人',
+        service_area: '全国対応',
+        is_active: true,
+      });
+    }
+
+    // 6. 確定Facts（話題・約束）
+    const cleanPromises = (draft.promises || []).map(p => cleanBusinessText(p)).filter(Boolean);
+    const joinedPromise = cleanPromises.join(' / ') || 'LINEで連絡を取り合い相互紹介・協業を進める';
+    const topicBody = cleanTopic || cleanOverview;
+
+    if (topicBody) {
+      for (const oldF of this.state.facts) {
+        if (oldF.person_id === person.id && oldF.source_id === meeting.id) {
+          this.deletedIds.add(oldF.id);
+        }
+      }
+      this.state.facts = this.state.facts.filter(
+        f => !(f.person_id === person!.id && f.source_id === meeting!.id)
+      );
+      this.state.facts.unshift(
+        {
+          id: `fact-top-${meeting.id}-ai`,
+          tenant_id: tid,
+          person_id: person.id,
+          fact_category: 'topic',
+          fact_key: '盛り上がった話題・本業と強み',
+          fact_value: topicBody,
+          source_type: 'meeting_speech',
+          source_id: meeting.id,
+          source_evidence: draft.sourceMode === 'ai' ? 'Gemini AI議事録要約（ユーザー確認済み）' : '面談記録（ユーザー確認済み）',
+          confidence: 0.99,
+          verification_status: 'verified',
+          visibility: 'referral_eligible',
+          valid_from: nowIso,
+          created_at: nowIso,
+        },
+        {
+          id: `fact-prom-${meeting.id}-ai`,
+          tenant_id: tid,
+          person_id: person.id,
+          fact_category: 'promise',
+          fact_key: '保留中の約束・ToDo',
+          fact_value: joinedPromise,
+          source_type: 'meeting_speech',
+          source_id: meeting.id,
+          source_evidence: draft.sourceMode === 'ai' ? 'Gemini AI議事録要約（ユーザー確認済み）' : '面談記録（ユーザー確認済み）',
+          confidence: 0.99,
+          verification_status: 'verified',
+          visibility: 'referral_eligible',
+          valid_from: nowIso,
+          created_at: nowIso,
+        }
+      );
+    }
+
+    // 7. 相関図エッジ自動結線
+    for (const relItem of (draft.relationships || []).slice(0, 5)) {
+      const rawRelName = (relItem.personName || '').replace(/[\s　様さん氏]+$/g, '').trim();
+      if (!rawRelName || rawRelName.length < 2 || /勝賀野|ゼノベイト|ZENNOBATE/i.test(rawRelName)) continue;
+      const normRelName = rawRelName.replace(/（.*?）|\(.*?\)/g, '').replace(/[\s　様さん氏]+/g, '');
+      if (!normRelName || normRelName === normName) continue;
+
+      let targetRelPerson = this.state.persons.find(
+        p =>
+          p.tenant_id === tid &&
+          p.status !== 'deleted' &&
+          (p.display_name || '').replace(/（.*?）|\(.*?\)/g, '').replace(/[\s　様さん氏]+/g, '') === normRelName
+      );
+      if (!targetRelPerson) {
+        const isGenericOrGroup = /(?:事業者|担当者|経営者|知人|メンバー|後輩|先輩|関係者|代表|名|方)[）)]?$/.test(rawRelName) || /[）)]$/.test(rawRelName);
+        const nameWithHonorific = isGenericOrGroup ? rawRelName : `${rawRelName}さん`;
+        const cleanSub = (relItem.subtitle || '').trim().slice(0, 34);
+        const displayWithSub =
+          cleanSub && !nameWithHonorific.includes(cleanSub)
+            ? `${nameWithHonorific}（${cleanSub}）`
+            : nameWithHonorific;
+        targetRelPerson = this.createPerson({
+          display_name: displayWithSub,
+          status: 'provisional',
+          category_tags: ['BNI', '仕事'],
+          notes: relItem.evidence || `${cleanName}様との面談内で紹介・協業対象として言及。`,
+        });
+      }
+      const relExists = this.state.relationships.some(
+        r =>
+          r.tenant_id === tid &&
+          ((r.from_person_id === person!.id && r.to_person_id === targetRelPerson!.id) ||
+            (r.from_person_id === targetRelPerson!.id && r.to_person_id === person!.id))
+      );
+      if (!relExists) {
+        this.state.relationships.push({
+          id: `rel-ai-ext-${meeting.id}-${targetRelPerson.id}`,
+          tenant_id: tid,
+          from_person_id: person.id,
+          to_person_id: targetRelPerson.id,
+          relationship_type: relItem.relationshipType || `紹介・協業連携（${relItem.subtitle || '面談合意'}）`,
+          is_ai_inferred: false,
+          confidence: 0.98,
+          evidence_text: relItem.evidence || `${cleanName}様との1to1面談にて紹介・連携対象として確認`,
+          source_meeting_id: meeting.id,
+        });
+      }
+    }
+
+    // 8. 文字起こし・要約の保存
+    const baseOverview =
+      cleanOverview ||
+      `${cleanCompany ? `${cleanCompany}の` : ''}${cleanName}様との1to1面談。${cleanTopic}。次回アクション: ${joinedPromise}`;
+    const topicBullets = cleanTopic
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(l => l.length >= 10 && !baseOverview.includes(l.replace(/^[・•-]\s*/, '')))
+      .map(l => (l.startsWith('・') ? l : `・${l.replace(/^[•-]\s*/, '')}`));
+    const finalSummary = [baseOverview, ...topicBullets].filter(Boolean).join('\n');
+
+    const existingTr = this.state.transcripts.find(t => t.meeting_id === meeting!.id && t.tenant_id === tid);
+    if (existingTr) {
+      existingTr.summary = finalSummary;
+      if (draft.rawTranscript.trim()) existingTr.full_text = draft.rawTranscript;
+      (existingTr as any).ai_refined = draft.sourceMode === 'ai';
+      (existingTr as any).updated_at = nowIso;
+    } else {
+      this.state.transcripts.unshift({
+        id: `tr-${meeting.id}`,
+        tenant_id: tid,
+        meeting_id: meeting.id,
+        language: 'ja',
+        full_text: draft.rawTranscript,
+        summary: finalSummary,
+        utterances: [],
+        created_at: nowIso,
+      });
+      (this.state.transcripts[0] as any).ai_refined = draft.sourceMode === 'ai';
+    }
+
+    // 9. 面談回数と最終面談日の正確な同期
+    const completedMeetingsForPerson = this.state.meetings.filter(
+      m => m.tenant_id === tid && (m.status === 'completed' || m.recording_status === 'completed') && m.participant_ids.includes(person!.id)
+    ).length;
+    person.meeting_count = Math.max(1, person.meeting_count || 0, completedMeetingsForPerson);
+    const latestInteraction = meeting.scheduled_start_at || nowIso;
+    if (!person.last_interacted_at || new Date(latestInteraction).getTime() >= new Date(person.last_interacted_at).getTime()) {
+      person.last_interacted_at = latestInteraction;
+    }
+    person.updated_at = nowIso;
+
+    this.reconcileLegacyAndDuplicateData();
+    this.saveDeletedIds();
+    this.persist();
+    return { person, meeting };
   }
 
   public toStrictWrittenJapanese(rawLine: string): string {

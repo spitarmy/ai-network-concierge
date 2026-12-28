@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Calendar, Camera, UserPlus, Mic, AlertCircle, CheckCircle2, Sparkles, Check, Plus, Clock, Loader2, Upload, Square } from 'lucide-react';
-import { store } from '../services/store';
+import { store, MeetingPreviewDraft } from '../services/store';
 import { MeetingType, MeetingProvider } from '../types';
 import { formatMeetingSchedule } from '../utils/date';
 import { transcribeAudioWithGemini, getStoredGeminiApiKey } from '../services/geminiAudioTranscribe';
+import { MeetingPreviewConfirmCard } from './MeetingPreviewConfirmCard';
 
 interface QuickAddModalProps {
   isOpen: boolean;
@@ -23,6 +24,9 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
   const [participantName, setParticipantName] = useState('');
   const [meetingTitle, setMeetingTitle] = useState('');
   const [transcriptInput, setTranscriptInput] = useState('');
+  const [preContextNote, setPreContextNote] = useState('');
+  const [previewDraft, setPreviewDraft] = useState<MeetingPreviewDraft | null>(null);
+  const [isCommittingDraft, setIsCommittingDraft] = useState(false);
   const [scheduledTime, setScheduledTime] = useState(() => {
     const d = new Date();
     d.setHours(d.getHours() + 1, 0, 0, 0);
@@ -722,238 +726,282 @@ export const QuickAddModal: React.FC<QuickAddModalProps> = ({
           {/* 録音・文字起こしから事後AI一括自動登録 */}
           {activeTab === 'voice' && (
             <div className="space-y-4">
-              <div className="p-3.5 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 text-xs text-purple-900 dark:text-purple-200 leading-relaxed">
-                <strong>⚡ スマホ・Zoom無料版ともに「文字起こしコピペ」が最速・最推奨！</strong>
-                <p className="mt-1">
-                  文字起こしテキストや会話メモをそのまま貼り付けるだけで、<strong>データ通信量（ギガ）・スマホの充電消費ゼロ</strong>で、AIが3〜5秒で人物カルテ・書き言葉要約・次回ToDo・相関図まで一発登録します（全国の方言も標準語のビジネス文書へ自動変換）。
-                </p>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-neutral-700 dark:text-neutral-200 text-xs font-bold">
-                    📋 文字起こしテキスト・面談メモを貼り付け（最推奨）
-                  </label>
-                  <button
-                    type="button"
-                    disabled={isVoiceAnalyzing}
-                    onClick={async () => {
-                      try {
-                        const clip = await navigator.clipboard.readText();
-                        if (clip && clip.trim()) {
-                          setTranscriptInput(clip);
-                        }
-                      } catch {
-                        // clipboard permission denied; user can paste manually
-                      }
-                    }}
-                    className="px-2.5 py-1 rounded-lg bg-purple-600/10 hover:bg-purple-600/20 text-purple-700 dark:text-purple-300 text-[11px] font-bold transition-colors"
-                  >
-                    📋 コピーした文字をワンタップ貼付
-                  </button>
-                </div>
-                <textarea
-                  value={transcriptInput}
-                  disabled={isVoiceAnalyzing}
-                  onChange={(e) => setTranscriptInput(e.target.value)}
-                  placeholder="Zoomの文字起こしやスマホの文字起こしアプリ・面談メモをここに貼り付けてください（キーボードの🎙️音声入力で要点を喋って入力してもOK）。"
-                  rows={6}
-                  className="w-full p-3 rounded-2xl bg-neutral-100/80 dark:bg-neutral-800/80 border border-apple-border dark:border-apple-darkBorder text-xs text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50 disabled:opacity-60"
+              {previewDraft ? (
+                <MeetingPreviewConfirmCard
+                  draft={previewDraft}
+                  onChange={setPreviewDraft}
+                  isCommitting={isCommittingDraft}
+                  onBack={() => setPreviewDraft(null)}
+                  onConfirm={async () => {
+                    if (!previewDraft || isCommittingDraft) return;
+                    setIsCommittingDraft(true);
+                    try {
+                      store.commitMeetingPreviewDraft(previewDraft);
+                      await store.pushStateToCloud().catch(() => {});
+                      setIsSuccess(true);
+                      setTimeout(() => {
+                        setIsSuccess(false);
+                        setIsCommittingDraft(false);
+                        setPreviewDraft(null);
+                        setTranscriptInput('');
+                        setPreContextNote('');
+                        onRefresh();
+                        onClose();
+                      }, 500);
+                    } catch (err: any) {
+                      setIsCommittingDraft(false);
+                      alert(err?.message || '保存中にエラーが発生しました');
+                    }
+                  }}
                 />
-              </div>
+              ) : (
+                <>
+                  <div className="p-3.5 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-800 text-xs text-purple-900 dark:text-purple-200 leading-relaxed">
+                    <strong>⚡ スマホ・Zoom無料版ともに「文字起こしコピペ」が最速・最推奨！</strong>
+                    <p className="mt-1">
+                      文字起こしを貼り付けてAI解析すると、<strong>保存前に3秒確認カード</strong>が表示されます。氏名・401公式チャプター・書き言葉要約を確認してから確定できるため誤登録を防ぎます。
+                    </p>
+                  </div>
 
-              {/* サブオプション：PCでの直接録音 & 音声ファイルアップロード */}
-              <div className="p-3 rounded-2xl bg-neutral-100/70 dark:bg-neutral-800/60 border border-apple-border dark:border-apple-darkBorder space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 flex items-center space-x-1.5">
-                    <Mic className="w-3.5 h-3.5 text-red-500" />
-                    <span>補助機能：PCでの直接録音・音声ファイル取込（Wi-Fi環境推奨）</span>
-                  </span>
-                  <span className="text-[10px] text-neutral-400">※録音同意を得て利用</span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {!isLiveRecording ? (
-                    <button
-                      type="button"
-                      disabled={isVoiceAnalyzing}
-                      onClick={handleStartLiveRecording}
-                      className="py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center space-x-1.5 shadow-xs transition-all active:scale-[0.98]"
-                    >
-                      <Mic className="w-3.5 h-3.5" />
-                      <span>🔴 この場で直接録音を開始</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={handleStopLiveRecording}
-                      className="py-2 px-3 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 font-bold text-xs flex items-center justify-center space-x-1.5 shadow-md animate-pulse"
-                    >
-                      <Square className="w-3.5 h-3.5 text-red-500 fill-red-500" />
-                      <span>⏹ 録音停止してAI自動登録 ({Math.floor(liveRecSec / 60)}:{String(liveRecSec % 60).padStart(2, '0')})</span>
-                    </button>
-                  )}
-
-                  <label className="py-2 px-3 rounded-xl bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800 border border-apple-border dark:border-apple-darkBorder text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold text-xs flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs transition-all">
-                    <Upload className="w-3.5 h-3.5 text-purple-600" />
-                    <span>📁 録音ファイル(.m4a/.mp3)選択</span>
+                  {/* 任意の1行事前メモ・LINE案内文 */}
+                  <div className="space-y-1">
+                    <label className="block text-neutral-600 dark:text-neutral-300 text-[11px] font-bold">
+                      📝 事前メモ・LINE紹介文（任意・会話に出ないチャプターや漢字氏名を補足）
+                    </label>
                     <input
-                      type="file"
-                      accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.mp4,.webm"
-                      disabled={isVoiceAnalyzing || isLiveRecording}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleAnalyzeAudioFile(f);
-                      }}
-                      className="hidden"
+                      type="text"
+                      value={preContextNote}
+                      disabled={isVoiceAnalyzing}
+                      onChange={(e) => setPreContextNote(e.target.value)}
+                      placeholder="例：東京 インパクトチャプター 金井様 / 志チャプター 木原みどり様"
+                      className="w-full px-3 py-2.5 min-h-[44px] rounded-xl bg-neutral-100/80 dark:bg-neutral-800/80 border border-apple-border dark:border-apple-darkBorder text-xs text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-purple-500/40 disabled:opacity-60"
                     />
-                  </label>
-                </div>
-              </div>
+                  </div>
 
-              {!isVoiceAnalyzing && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setTranscriptInput(`高橋: はじめまして！本日は面談のお時間ありがとうございます。株式会社タカハシ看板デザイン 代表取締役の高橋誠治です。
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-neutral-700 dark:text-neutral-200 text-xs font-bold">
+                        📋 文字起こしテキスト・面談メモを貼り付け（最推奨）
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isVoiceAnalyzing}
+                        onClick={async () => {
+                          try {
+                            const clip = await navigator.clipboard.readText();
+                            if (clip && clip.trim()) {
+                              setTranscriptInput(clip);
+                            }
+                          } catch {
+                            // clipboard permission denied; user can paste manually
+                          }
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-purple-600/10 hover:bg-purple-600/20 text-purple-700 dark:text-purple-300 text-[11px] font-bold transition-colors"
+                      >
+                        📋 コピーした文字をワンタップ貼付
+                      </button>
+                    </div>
+                    <textarea
+                      value={transcriptInput}
+                      disabled={isVoiceAnalyzing}
+                      onChange={(e) => setTranscriptInput(e.target.value)}
+                      placeholder="Zoomの文字起こしやスマホの文字起こしアプリ・面談メモをここに貼り付けてください（キーボードの🎙️音声入力で要点を喋って入力してもOK）。"
+                      rows={6}
+                      className="w-full p-3 rounded-2xl bg-neutral-100/80 dark:bg-neutral-800/80 border border-apple-border dark:border-apple-darkBorder text-xs text-[#1D1D1F] dark:text-[#F5F5F7] placeholder-neutral-400 focus:outline-none focus:ring-2 focus:ring-purple-500/50 disabled:opacity-60"
+                    />
+                  </div>
+
+                  {/* サブオプション：PCでの直接録音 & 音声ファイルアップロード */}
+                  <div className="p-3 rounded-2xl bg-neutral-100/70 dark:bg-neutral-800/60 border border-apple-border dark:border-apple-darkBorder space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 flex items-center space-x-1.5">
+                        <Mic className="w-3.5 h-3.5 text-red-500" />
+                        <span>補助機能：PCでの直接録音・音声ファイル取込（Wi-Fi環境推奨）</span>
+                      </span>
+                      <span className="text-[10px] text-neutral-400">※録音同意を得て利用</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {!isLiveRecording ? (
+                        <button
+                          type="button"
+                          disabled={isVoiceAnalyzing}
+                          onClick={handleStartLiveRecording}
+                          className="py-2 px-3 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center space-x-1.5 shadow-xs transition-all active:scale-[0.98]"
+                        >
+                          <Mic className="w-3.5 h-3.5" />
+                          <span>🔴 この場で直接録音を開始</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleStopLiveRecording}
+                          className="py-2 px-3 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 font-bold text-xs flex items-center justify-center space-x-1.5 shadow-md animate-pulse"
+                        >
+                          <Square className="w-3.5 h-3.5 text-red-500 fill-red-500" />
+                          <span>⏹ 録音停止してAI自動登録 ({Math.floor(liveRecSec / 60)}:{String(liveRecSec % 60).padStart(2, '0')})</span>
+                        </button>
+                      )}
+
+                      <label className="py-2 px-3 rounded-xl bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800 border border-apple-border dark:border-apple-darkBorder text-[#1D1D1F] dark:text-[#F5F5F7] font-semibold text-xs flex items-center justify-center space-x-1.5 cursor-pointer shadow-xs transition-all">
+                        <Upload className="w-3.5 h-3.5 text-purple-600" />
+                        <span>📁 録音ファイル(.m4a/.mp3)選択</span>
+                        <input
+                          type="file"
+                          accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.mp4,.webm"
+                          disabled={isVoiceAnalyzing || isLiveRecording}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) handleAnalyzeAudioFile(f);
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {!isVoiceAnalyzing && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setTranscriptInput(`高橋: はじめまして！本日は面談のお時間ありがとうございます。株式会社タカハシ看板デザイン 代表取締役の高橋誠治です。
 自分: はじめまして、よろしくお願いします！
 高橋: 私はBNI京都南チャプターに所属しておりまして、カテゴリーは屋外広告・看板施工です。最近は新規出店される町家カフェやクリニックのLED電飾看板を多く手掛けています。
 自分: 素晴らしいですね！どんな方をご紹介すると喜ばれますか？
 高橋: これから京都市内で新規開業やリニューアルオープンを控えている飲食店オーナー様がいらっしゃれば是非ご紹介いただきたいです。
 自分: わかりました。来週、心当たりのカフェオーナーの佐藤さんに声をかけてみますね。
 高橋: 本当にありがとうございます！次回までに当社の施工実績カタログと事例集をお送りしますね。`)}
-                    className="text-[11px] text-purple-600 dark:text-purple-400 hover:underline flex items-center space-x-1"
+                        className="text-[11px] text-purple-600 dark:text-purple-400 hover:underline flex items-center space-x-1"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        <span>＋高橋様の自己紹介・看板業・約束サンプル文面を挿入</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {isVoiceAnalyzing && (
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-600/10 via-indigo-600/10 to-blue-600/10 dark:from-purple-950/60 dark:via-indigo-950/60 dark:to-blue-950/60 border-2 border-purple-500/60 dark:border-purple-500/50 space-y-3 shadow-md animate-fadeIn">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center space-x-2 text-purple-700 dark:text-purple-200 font-bold text-xs">
+                          <Loader2 className="w-4 h-4 animate-spin text-purple-600 dark:text-purple-300 shrink-0" />
+                          <span>Gemini AI が面談全文を高精度解析中...</span>
+                        </div>
+                        <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-purple-600/15 text-purple-700 dark:text-purple-200">
+                          {voiceElapsedSec}秒経過（目安5〜10秒）
+                        </span>
+                      </div>
+
+                      {/* アニメーション進捗バー */}
+                      <div className="w-full h-2 rounded-full bg-purple-200/70 dark:bg-purple-900/60 overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-purple-600 via-indigo-500 to-blue-500 transition-all duration-700 ease-out rounded-full"
+                          style={{
+                            width:
+                              voiceStep === 1
+                                ? '35%'
+                                : voiceStep === 2
+                                  ? '75%'
+                                  : voiceStep === 3
+                                    ? '92%'
+                                    : voiceStep === 4
+                                      ? '100%'
+                                      : '15%',
+                          }}
+                        />
+                      </div>
+
+                      {/* 3ステップリアルタイム進捗チェックリスト */}
+                      <div className="space-y-1.5 text-[11px]">
+                        <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-300 font-medium">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                          <span>1. 相槌圧縮・全国401公式BNIチャプター事前照合完了</span>
+                        </div>
+                        <div
+                          className={`flex items-center space-x-2 ${
+                            voiceStep >= 3
+                              ? 'text-emerald-700 dark:text-emerald-300 font-medium'
+                              : 'text-purple-800 dark:text-purple-200 font-bold'
+                          }`}
+                        >
+                          {voiceStep >= 3 ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                          ) : (
+                            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-purple-600" />
+                          )}
+                          <span>2. 書き言葉要約・証拠チェック・品質ゲート検証中...</span>
+                        </div>
+                        <div
+                          className={`flex items-center space-x-2 ${
+                            voiceStep >= 3
+                              ? 'text-purple-800 dark:text-purple-200 font-bold'
+                              : 'text-neutral-400 dark:text-neutral-500'
+                          }`}
+                        >
+                          {voiceStep >= 4 ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
+                          ) : voiceStep === 3 ? (
+                            <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-purple-600" />
+                          ) : (
+                            <Clock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>3. 保存前の3秒確認カードを生成中...</span>
+                        </div>
+                      </div>
+
+                      <p className="text-[10px] text-purple-700/80 dark:text-purple-300/80 font-medium">
+                        ※解析が終わると確認カードが表示されます。内容を確認してから保存できます。
+                      </p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={isVoiceAnalyzing || !transcriptInput.trim()}
+                    onClick={async () => {
+                      if (!transcriptInput.trim() || isVoiceAnalyzing) return;
+                      setIsVoiceAnalyzing(true);
+                      setVoiceStep(1);
+                      try {
+                        setVoiceStep(2);
+                        const draft = await Promise.race([
+                          store.previewMeetingFromTranscript(transcriptInput.trim(), {
+                            preContextNote: preContextNote.trim() || undefined,
+                            meetingType: '1to1',
+                          }),
+                          new Promise<MeetingPreviewDraft>((_, reject) =>
+                            setTimeout(() => reject(new Error('AI解析がタイムアウトしました。再度お試しください。')), 60000)
+                          ),
+                        ]);
+                        setVoiceStep(4);
+                        setIsVoiceAnalyzing(false);
+                        setVoiceStep(0);
+                        setPreviewDraft(draft);
+                      } catch (err: any) {
+                        setIsVoiceAnalyzing(false);
+                        setVoiceStep(0);
+                        alert(err?.message || '解析中にエラーが発生しました');
+                      }
+                    }}
+                    className={`w-full py-3.5 min-h-[44px] rounded-xl font-bold text-xs shadow-md transition-all flex items-center justify-center space-x-2 active:scale-[0.98] ${
+                      isVoiceAnalyzing
+                        ? 'bg-purple-800 text-white cursor-wait ring-2 ring-purple-400/50'
+                        : 'bg-purple-600 hover:bg-purple-700 disabled:opacity-60 disabled:cursor-not-allowed text-white'
+                    }`}
                   >
-                    <Sparkles className="w-3 h-3" />
-                    <span>＋高橋様の自己紹介・看板業・約束サンプル文面を挿入</span>
+                    {isVoiceAnalyzing ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>AI高精度解析を実行中...（そのままお待ちください）</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        <span>AIで解析して確認カードを表示</span>
+                      </>
+                    )}
                   </button>
-                </div>
+                </>
               )}
-
-              {isVoiceAnalyzing && (
-                <div className="p-4 rounded-2xl bg-gradient-to-br from-purple-600/10 via-indigo-600/10 to-blue-600/10 dark:from-purple-950/60 dark:via-indigo-950/60 dark:to-blue-950/60 border-2 border-purple-500/60 dark:border-purple-500/50 space-y-3 shadow-md animate-fadeIn">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2 text-purple-700 dark:text-purple-200 font-bold text-xs">
-                      <Loader2 className="w-4 h-4 animate-spin text-purple-600 dark:text-purple-300 shrink-0" />
-                      <span>Gemini AI が面談全文を高精度解析中...</span>
-                    </div>
-                    <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-purple-600/15 text-purple-700 dark:text-purple-200">
-                      {voiceElapsedSec}秒経過（目安5〜10秒）
-                    </span>
-                  </div>
-
-                  {/* アニメーション進捗バー */}
-                  <div className="w-full h-2 rounded-full bg-purple-200/70 dark:bg-purple-900/60 overflow-hidden">
-                    <div
-                      className="h-full bg-gradient-to-r from-purple-600 via-indigo-500 to-blue-500 transition-all duration-700 ease-out rounded-full"
-                      style={{
-                        width:
-                          voiceStep === 1
-                            ? '30%'
-                            : voiceStep === 2
-                              ? '65%'
-                              : voiceStep === 3
-                                ? '88%'
-                                : voiceStep === 4
-                                  ? '100%'
-                                  : '15%',
-                      }}
-                    />
-                  </div>
-
-                  {/* 4ステップリアルタイム進捗チェックリスト */}
-                  <div className="space-y-1.5 text-[11px]">
-                    <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-300 font-medium">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-                      <span>1. 話者特定・お相手氏名・BNI公式チャプター照合完了</span>
-                    </div>
-                    <div
-                      className={`flex items-center space-x-2 ${
-                        voiceStep >= 3
-                          ? 'text-emerald-700 dark:text-emerald-300 font-medium'
-                          : 'text-purple-800 dark:text-purple-200 font-bold'
-                      }`}
-                    >
-                      {voiceStep >= 3 ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-                      ) : (
-                        <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-purple-600" />
-                      )}
-                      <span>2. 会話全文を客観的な「書き言葉」で構造化要約・ToDo抽出中...</span>
-                    </div>
-                    <div
-                      className={`flex items-center space-x-2 ${
-                        voiceStep >= 3
-                          ? 'text-purple-800 dark:text-purple-200 font-bold'
-                          : 'text-neutral-400 dark:text-neutral-500'
-                      }`}
-                    >
-                      {voiceStep >= 4 ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-500" />
-                      ) : voiceStep === 3 ? (
-                        <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin text-purple-600" />
-                      ) : (
-                        <Clock className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>3. 人脈相関図への自動結線・クラウドDB同期中...</span>
-                    </div>
-                  </div>
-
-                  <p className="text-[10px] text-purple-700/80 dark:text-purple-300/80 font-medium">
-                    ※ボタンは1回押すだけでOKです。完了すると自動で画面が切り替わります。
-                  </p>
-                </div>
-              )}
-
-              <button
-                type="button"
-                disabled={isVoiceAnalyzing || !transcriptInput.trim()}
-                onClick={async () => {
-                  if (!transcriptInput.trim() || isVoiceAnalyzing) return;
-                  setIsVoiceAnalyzing(true);
-                  setVoiceStep(1);
-                  try {
-                    const res = store.autoRegisterFromPostMeetingTranscript(transcriptInput);
-                    setVoiceStep(2);
-                    await Promise.race([
-                      store.refineMeetingSummaryWithAI(res.meeting.id, transcriptInput.trim()),
-                      new Promise(resolve => setTimeout(resolve, 60000)),
-                    ]);
-                    setVoiceStep(3);
-                    await store.pushStateToCloud().catch(() => {});
-                    setVoiceStep(4);
-                    setIsSuccess(true);
-                    setTimeout(() => {
-                      setIsSuccess(false);
-                      setIsVoiceAnalyzing(false);
-                      setVoiceStep(0);
-                      setTranscriptInput('');
-                      onRefresh();
-                      onClose();
-                    }, 700);
-                  } catch {
-                    setIsVoiceAnalyzing(false);
-                    setVoiceStep(0);
-                  }
-                }}
-                className={`w-full py-3.5 rounded-xl font-bold text-xs shadow-md transition-all flex items-center justify-center space-x-2 active:scale-[0.98] ${
-                  isVoiceAnalyzing
-                    ? 'bg-purple-800 text-white cursor-wait ring-2 ring-purple-400/50'
-                    : 'bg-purple-600 hover:bg-purple-700 disabled:opacity-60 disabled:cursor-not-allowed text-white'
-                }`}
-              >
-                {isVoiceAnalyzing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>AI高精度解析を実行中...（そのままお待ちください）</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-4 h-4" />
-                    <span>AIで面談と相手カルテを一括自動生成</span>
-                  </>
-                )}
-              </button>
             </div>
           )}
         </div>

@@ -409,3 +409,73 @@ export function detectOfficialBNIChapterHintsFromText(transcriptText: string): s
 
   return Array.from(found.values());
 }
+
+export interface OfficialChapterSearchItem {
+  chapter: BNIChapter;
+  region?: BNIRegion;
+  regionShortName: string;
+}
+
+/**
+ * 全国401公式BNIチャプター＋53リージョンを漢字・カタカナ・ローマ字・音韻・リージョン名で高速インクリメンタル検索
+ */
+export function searchOfficialBNIChapters(
+  query: string,
+  limit = 20
+): OfficialChapterSearchItem[] {
+  const raw = (query || '').trim();
+  if (!raw) {
+    return PRECOMPUTED_CHAPTER_INDEX.slice(0, limit).map(item => ({
+      chapter: item.chapter,
+      region: item.region,
+      regionShortName: item.region?.region_name.replace(/\s*\(.*?\)/, '') || '',
+    }));
+  }
+
+  const normalized = normalizeChapterKeyword(raw);
+  const qLower = raw.toLowerCase().replace(/チャプター$/i, '').trim();
+  const normLower = normalized.toLowerCase().replace(/チャプター$/i, '').trim();
+  const qPhonetic = toPhoneticChapterKey(normalized);
+
+  const scored: Array<{ item: (typeof PRECOMPUTED_CHAPTER_INDEX)[number]; score: number }> = [];
+  for (const item of PRECOMPUTED_CHAPTER_INDEX) {
+    const regName = item.region?.region_name || '';
+    const regLower = regName.toLowerCase();
+    const pref = item.region?.prefecture || '';
+
+    let score = 0;
+    if (item.bareLower === qLower || item.bareLower === normLower) {
+      score = 100;
+    } else if (item.bareLower.startsWith(qLower) || (normLower && item.bareLower.startsWith(normLower))) {
+      score = 88;
+    } else if (item.bareLower.includes(qLower) || (normLower && item.bareLower.includes(normLower))) {
+      score = 78;
+    } else if (regLower.includes(qLower) || (pref && pref.includes(raw))) {
+      score = 65;
+    } else if (qPhonetic.length >= 2 && item.phoneticKey) {
+      if (item.phoneticKey === qPhonetic) {
+        score = 92;
+      } else if (item.phoneticKey.startsWith(qPhonetic)) {
+        score = 80;
+      } else if (item.phoneticKey.includes(qPhonetic)) {
+        score = 70;
+      } else if (qPhonetic.length >= 4) {
+        const sim = phoneticSimilarity(qPhonetic, item.phoneticKey);
+        if (sim >= 0.68) {
+          score = Math.round(sim * 68);
+        }
+      }
+    }
+
+    if (score > 0) {
+      scored.push({ item, score });
+    }
+  }
+
+  scored.sort((a, b) => b.score - a.score || a.item.bare.length - b.item.bare.length);
+  return scored.slice(0, limit).map(({ item }) => ({
+    chapter: item.chapter,
+    region: item.region,
+    regionShortName: item.region?.region_name.replace(/\s*\(.*?\)/, '') || '',
+  }));
+}
