@@ -217,21 +217,26 @@ export const GraphView: React.FC<GraphViewProps> = ({
     return () => window.removeEventListener('resize', measure);
   }, [viewMode, isFullscreen, selectedNodeId, selectedEdgeId]);
 
-  // 全体表示フィット計算
+  // 最新のバウンディングボックスと描画サイズをref保持し、zoom/pan再描画時に自動フィットが誤発火しないようにする
+  const fitMetricsRef = useRef({ bounds: graphModel.bounds, w: svgSize.w, h: svgSize.h });
+  fitMetricsRef.current = { bounds: graphModel.bounds, w: svgSize.w, h: svgSize.h };
+
+  // 全体表示フィット計算（安定したコールバック参照を維持）
   const handleFitToView = useCallback(() => {
     const el = svgContainerRef.current;
     const rect = el?.getBoundingClientRect();
-    const viewW = Math.max(280, rect?.width || svgSize.w);
-    const viewH = Math.max(300, rect?.height || svgSize.h);
+    const { bounds, w, h } = fitMetricsRef.current;
+    const viewW = Math.max(280, rect?.width || w);
+    const viewH = Math.max(300, rect?.height || h);
     // 下部フローティングツールバー分の余白も考慮して全ノードを綺麗に収める
-    const scaleX = (viewW - 36) / graphModel.bounds.width;
-    const scaleY = (viewH - 76) / graphModel.bounds.height;
+    const scaleX = (viewW - 36) / bounds.width;
+    const scaleY = (viewH - 76) / bounds.height;
     const fitZoom = Math.max(0.32, Math.min(1.2, Math.min(scaleX, scaleY)));
-    const centerX = (graphModel.bounds.minX + graphModel.bounds.maxX) / 2;
-    const centerY = (graphModel.bounds.minY + graphModel.bounds.maxY) / 2;
+    const centerX = (bounds.minX + bounds.maxX) / 2;
+    const centerY = (bounds.minY + bounds.maxY) / 2;
     setZoom(Number(fitZoom.toFixed(2)));
     setPan({ x: Math.round(-centerX * fitZoom), y: Math.round(-centerY * fitZoom - 14) });
-  }, [graphModel.bounds, svgSize.w, svgSize.h]);
+  }, []);
 
   // 自分を中心に戻す
   const handleCenterOnOwner = useCallback(() => {
@@ -241,13 +246,13 @@ export const GraphView: React.FC<GraphViewProps> = ({
     setPan({ x: 0, y: 0 });
   }, []);
 
-  // 初回表示・モード切替・全画面切替時に自動フィット
+  // 初回表示・モード切替・全画面切替・表示人数変更時のみ自動フィット（ズーム・ドラッグ操作を上書きしない）
   useEffect(() => {
     if (viewMode === 'network') {
-      const timer = setTimeout(() => handleFitToView(), 40);
+      const timer = setTimeout(() => handleFitToView(), 60);
       return () => clearTimeout(timer);
     }
-  }, [viewMode, relMode, isFullscreen, graphModel.visibleRealCount, handleFitToView]);
+  }, [viewMode, relMode, isFullscreen, displayLimit, graphModel.visibleRealCount, handleFitToView]);
 
   // Escキーで全画面解除
   useEffect(() => {
@@ -1364,19 +1369,28 @@ export const GraphView: React.FC<GraphViewProps> = ({
               <div className="absolute bottom-3 right-3 flex items-center gap-1 p-1.5 rounded-2xl bg-white/95 dark:bg-[#1C1C1E]/95 backdrop-blur-md border border-apple-border dark:border-apple-darkBorder shadow-lg z-10">
                 <button
                   type="button"
-                  onClick={() => setZoom(z => Number(Math.min(2.6, z * 1.2).toFixed(2)))}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setZoom(z => Number(Math.min(3.0, z * 1.25).toFixed(2)));
+                  }}
                   className="w-9 h-9 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center justify-center transition-colors"
                   title="ズームイン"
                   aria-label="ズームイン"
                 >
                   <ZoomIn className="w-4 h-4" />
                 </button>
-                <span className="text-[10px] font-mono font-semibold text-neutral-500 px-1 min-w-[38px] text-center">
+                <span
+                  data-testid="graph-zoom-level"
+                  className="text-[10px] font-mono font-semibold text-neutral-500 px-1 min-w-[38px] text-center"
+                >
                   {Math.round(zoom * 100)}%
                 </span>
                 <button
                   type="button"
-                  onClick={() => setZoom(z => Number(Math.max(0.3, z * 0.82).toFixed(2)))}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setZoom(z => Number(Math.max(0.25, z * 0.8).toFixed(2)));
+                  }}
                   className="w-9 h-9 rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800 text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center justify-center transition-colors"
                   title="ズームアウト"
                   aria-label="ズームアウト"
