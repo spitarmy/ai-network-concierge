@@ -338,7 +338,7 @@ export const App: React.FC = () => {
           )}
 
           {currentView === 'graph' && (
-            <GraphView onSelectPerson={handleSelectPerson} />
+            <GraphView onSelectPerson={handleSelectPerson} isSimpleMode={isSimpleMode} />
           )}
 
           {currentView === 'referrals' && (
